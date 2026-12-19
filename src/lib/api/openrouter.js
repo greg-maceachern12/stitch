@@ -54,6 +54,8 @@ export async function generateOpenRouterImage({
   prompt,
   aspectRatio,
   inputReferences,
+  resolution,
+  quality,
 }) {
   const apiKey = requireOpenRouterApiKey("Image generation route");
   const body = {
@@ -61,6 +63,12 @@ export async function generateOpenRouterImage({
     prompt,
     aspect_ratio: aspectRatio,
   };
+  if (typeof resolution === "string" && resolution.length > 0) {
+    body.resolution = resolution;
+  }
+  if (typeof quality === "string" && quality.length > 0) {
+    body.quality = quality;
+  }
   if (Array.isArray(inputReferences) && inputReferences.length > 0) {
     body.input_references = inputReferences;
   }

@@ -9,6 +9,31 @@ const MIME_BY_EXT = {
   ".gif": "image/gif",
 };
 
+function mimeTypeFromBuffer(buffer) {
+  if (!buffer || buffer.length < 12) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  ) {
+    return "image/png";
+  }
+  if (
+    buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buffer.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  if (buffer.subarray(0, 4).toString("ascii") === "GIF8") {
+    return "image/gif";
+  }
+  return null;
+}
+
 function mimeTypeForPath(filePath) {
   const ext = filePath.slice(filePath.lastIndexOf(".")).toLowerCase();
   return MIME_BY_EXT[ext] ?? "image/jpeg";
@@ -47,7 +72,7 @@ function publicRelativePath(pathOrUrl) {
 async function readPublicFileAsDataUrl(relativePath) {
   const filePath = join(process.cwd(), "public", relativePath);
   const buffer = await readFile(filePath);
-  const mime = mimeTypeForPath(relativePath);
+  const mime = mimeTypeFromBuffer(buffer) ?? mimeTypeForPath(relativePath);
   return `data:${mime};base64,${buffer.toString("base64")}`;
 }
 

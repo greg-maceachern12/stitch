@@ -6,8 +6,11 @@ import { ChevronDown, KeyRound, Lock, Sparkles, X } from "lucide-react";
 import { DEFAULT_IMAGE_STYLE, IMAGE_STYLE_OPTIONS } from "@/lib/imageStyles";
 import {
   DEFAULT_IMAGE_MODEL,
+  IMAGE_MODEL_OPTION_GROUPS,
   IMAGE_MODEL_OPTIONS,
+  IMAGE_MODEL_TIER_BADGE_VARIANT,
 } from "@/lib/imageModels";
+import StitchLinearBadge from "@/components/StitchLinearBadge";
 import { isSectionArtMode, ILLUSTRATION_MODES } from "@/lib/illustrationModes";
 import {
   getStoredOpenRouterApiKey,
@@ -211,6 +214,20 @@ function ModelRow({ imageModel, onImageModelChange, disabled }) {
         <span className="min-w-0 truncate text-[13px] text-foreground">
           {selected.label}
         </span>
+        <StitchLinearBadge
+          variant={
+            IMAGE_MODEL_TIER_BADGE_VARIANT[selected.tier] ?? "cheap"
+          }
+        >
+          {selected.tierLabel}
+        </StitchLinearBadge>
+        <StitchLinearBadge
+          variant="muted"
+          className="hidden sm:inline-flex"
+          title="Approximate cost per illustration"
+        >
+          {selected.costLabel}
+        </StitchLinearBadge>
         <ChevronDown
           className="pointer-events-none h-3.5 w-3.5 shrink-0 text-muted"
           aria-hidden
@@ -222,10 +239,14 @@ function ModelRow({ imageModel, onImageModelChange, disabled }) {
           onChange={(e) => onImageModelChange(e.target.value)}
           className="absolute inset-0 cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed"
         >
-          {IMAGE_MODEL_OPTIONS.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
+          {IMAGE_MODEL_OPTION_GROUPS.map((group) => (
+            <optgroup key={group.tier} label={group.label}>
+              {group.options.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label} · {option.tierLabel} · {option.costLabel}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
       </span>
@@ -537,7 +558,7 @@ export default function OptionsPill({
   };
 
   return (
-    <details ref={detailsRef} className="group/options relative">
+    <details ref={detailsRef} className="group/options">
       <summary
         className={`options-pill inline-flex list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden ${
           disabled ? "cursor-default opacity-50" : "cursor-pointer"
@@ -559,7 +580,7 @@ export default function OptionsPill({
       </summary>
 
       <div
-        className="options-panel absolute right-0 top-full z-50 mt-2 w-[min(100vw-2rem,22rem)] origin-top-right overflow-hidden rounded-xl border border-border/80 bg-surface shadow-[0_18px_44px_-18px_rgba(55,53,47,0.22),0_0_0_1px_rgba(55,53,47,0.04)]"
+        className="options-panel absolute left-0 right-0 top-full z-50 mt-2 w-auto origin-top-right overflow-hidden rounded-xl border border-border/80 bg-surface shadow-[0_18px_44px_-18px_rgba(55,53,47,0.22),0_0_0_1px_rgba(55,53,47,0.04)] sm:left-auto sm:w-[min(100vw-2rem,24rem)]"
         role="dialog"
         aria-label="Generation options"
       >

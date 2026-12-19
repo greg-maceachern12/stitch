@@ -1,12 +1,10 @@
+import { getImageModel } from "@/lib/imageModels";
 import { getImageStyle } from "@/lib/imageStyles";
 import { softenImagePrompt } from "@/lib/imagePromptSafety";
 import { resolveStyleReferenceForApi } from "@/lib/server/styleReference";
 import { ApiError } from "./errors";
 import { logApiCall, summarizePayload, truncate } from "./logger";
-import {
-  generateOpenRouterImage,
-  getOpenRouterImageModel,
-} from "./openrouter";
+import { generateOpenRouterImage } from "./openrouter";
 
 const PLACEHOLDER_IMAGE =
   "https://cdn.iconscout.com/icon/free/png-256/free-error-2653315-2202987.png";
@@ -28,8 +26,12 @@ function providerMessage(error) {
   );
 }
 
-function isProviderError(error) {
-  return providerStatus(error) >= 400;
+function shouldRetryWithoutReference(error) {
+  const status = providerStatus(error);
+  if (status === 401 || status === 402 || status === 403 || status === 429) {
+    return false;
+  }
+  return status >= 400;
 }
 
 function toDataUrl(b64, mediaType) {
@@ -116,6 +118,8 @@ async function sendImageRequest({
   includeReferenceImage,
   referenceDataUrl,
   aspectRatio = DEFAULT_IMAGE_ASPECT_RATIO,
+  resolution,
+  quality,
 }) {
   const useReference =
     includeReferenceImage && referenceDataUrl && style.referenceInstruction;
@@ -127,6 +131,8 @@ async function sendImageRequest({
     model,
     prompt,
     aspectRatio,
+    resolution,
+    quality,
     inputReferences: useReference
       ? buildInputReferences(referenceDataUrl)
       : undefined,
@@ -144,7 +150,8 @@ export async function generateImage(prompt, imageStyle, imageModel) {
   }
 
   const style = getImageStyle(imageStyle);
-  const model = getOpenRouterImageModel(imageModel);
+  const imageModelConfig = getImageModel(imageModel);
+  const model = imageModelConfig.id;
   const safePrompt = softenImagePrompt(prompt);
   const fullPrompt = `${safePrompt}${style.promptSuffix}`;
   const wantsReferenceImage = Boolean(
@@ -174,6 +181,8 @@ export async function generateImage(prompt, imageStyle, imageModel) {
       prompt: safePrompt,
       imageStyle: style.id,
       imageModel: model,
+      resolution: imageModelConfig.resolution ?? null,
+      quality: imageModelConfig.quality ?? null,
       referenceImage: hasReferenceImage,
     }),
   });
@@ -184,6 +193,8 @@ export async function generateImage(prompt, imageStyle, imageModel) {
     style,
     includeReferenceImage: hasReferenceImage,
     referenceDataUrl,
+    resolution: imageModelConfig.resolution,
+    quality: imageModelConfig.quality,
   };
 
   try {
@@ -199,7 +210,7 @@ export async function generateImage(prompt, imageStyle, imageModel) {
     try {
       response = await sendImageRequest(requestWithAspect);
     } catch (error) {
-      if (!hasReferenceImage || !isProviderError(error)) {
+      if (!hasReferenceImage || !shouldRetryWithoutReference(error)) {
         throw error;
       }
 

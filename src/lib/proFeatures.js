@@ -100,7 +100,7 @@ export const PRO_FEATURES = [
     icon: Cpu,
     title: "Custom models",
     description:
-      "Pick the image model per book — Grok, Flux, Seedream, Gemini, and more.",
+      "Pick the image model per book — cheap, balanced, best quality, or fast.",
     detail: {
       eyebrow: "Stitch Pro",
       tagline:
@@ -110,7 +110,7 @@ export const PRO_FEATURES = [
       sections: [
         {
           heading: "The models you can pick",
-          body: "Grok, Flux, Seedream, Gemini, and others are in the picker. They differ in lighting, texture, and how they handle composition. Choose the one that matches the mood you want.",
+          body: "The picker is grouped as Cheap, Balanced, Best quality, and Fast. Cost comes first, then quality. Each option shows an approximate per-image price.",
         },
         {
           heading: "One choice per book",
@@ -122,7 +122,7 @@ export const PRO_FEATURES = [
         },
       ],
       highlights: [
-        "Grok, Flux, Seedream, Gemini, and more",
+        "Cheap, Balanced, Best quality, and Fast",
         "Model choice scoped per book",
         "New engines added to the picker as they land",
       ],

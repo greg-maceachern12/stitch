@@ -10,6 +10,7 @@ import {
   MinusCircle,
   Sparkles,
 } from "lucide-react";
+import StitchLinearBadge from "@/components/StitchLinearBadge";
 import { formatIllustrationPrice } from "@/lib/imageModelPricing";
 import { DEFAULT_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
 import {
@@ -115,9 +116,7 @@ function StoryAtlasListItems({ atlas, phase }) {
             >
               {atlas.label ?? "Story Atlas"}
             </p>
-            <span className="shrink-0 rounded-full border border-[var(--pro-blue)]/25 bg-[var(--pro-blue)]/5 px-1.5 py-px text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--pro-blue)]">
-              Pro
-            </span>
+            <StitchLinearBadge variant="pro">Pro</StitchLinearBadge>
           </div>
           <p className="text-xs text-muted">
             {atlasStatusLabel(atlas.status, phase)}

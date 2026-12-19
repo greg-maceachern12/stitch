@@ -1,6 +1,8 @@
 /**
- * Approximate OpenRouter cost per generated chapter image at default settings
- * (16:9, provider default resolution). Sources: openrouter.ai model pages.
+ * Approximate OpenRouter cost per generated chapter image at Stitch settings
+ * (16:9, 1K when the model supports a resolution pin, style reference attached).
+ * Sources: openrouter.ai model pages, Image API endpoint records, and
+ * Artificial Analysis default-settings list prices where billing is token-based.
  *
  * @typedef {"per_image" | "per_megapixel" | "per_tokens"} PricingKind
  */
@@ -27,55 +29,65 @@ function computeTokenCostUsd(counts, rates) {
 
 /** @type {Record<string, { kind: PricingKind, usd?: number, note?: string } & Record<string, unknown>>} */
 export const IMAGE_MODEL_COST_USD = {
-  "x-ai/grok-imagine-image-quality": {
+  "black-forest-labs/flux-3-image-klein": {
     kind: "per_image",
-    usd: 0.05,
-    note: "OpenRouter: from $0.05/image at 1K",
+    usd: 0.009,
+    note: "OpenRouter: $0.009/image at 1K",
   },
-  "bytedance-seed/seedream-4.5": {
+  "microsoft/mai-image-2.7-flash": {
     kind: "per_image",
-    usd: 0.04,
-    note: "OpenRouter: $0.04/image",
+    usd: 0.01,
+    note: "Artificial Analysis default-settings list price ~$0.010/image; OpenRouter bills tokens",
   },
-  "black-forest-labs/flux.2-klein-4b": {
-    kind: "per_megapixel",
-    usd: 0.014,
-    note: "OpenRouter: $0.014 for the first output megapixel at 1K",
-  },
-  "google/gemini-3.1-flash-image-preview": {
+  "meta/muse-image-2": {
     kind: "per_image",
-    usd: 0.068,
-    note: "OpenRouter: ~$0.068/image (Nano Banana)",
+    usd: 0.01,
+    note: "OpenRouter: $0.01/image",
   },
-  "openai/gpt-image-2.5-flare": {
+  "black-forest-labs/flux-3-1-image": {
+    kind: "per_image",
+    usd: 0.01125,
+    note: "OpenRouter: $0.01125/image at low/fast 1K; input images included",
+  },
+  "bytedance-seed/seedream-5-5": {
+    kind: "per_image",
+    usd: 0.028,
+    note: "OpenRouter: $0.02/image + $0.008 style reference",
+  },
+  "google/gemini-nano-banana-2.1": {
+    kind: "per_image",
+    usd: 0.036,
+    note: "OpenRouter playground: ~$0.036 at 16:9 1K",
+  },
+  "google/gemini-nano-banana-3": {
+    kind: "per_image",
+    usd: 0.034,
+    note: "Artificial Analysis ~$0.034/image at default 1K; OpenRouter 4K playground was ~$0.13",
+  },
+  "microsoft/mai-image-2.7": {
+    kind: "per_image",
+    usd: 0.035,
+    note: "Artificial Analysis default-settings list price ~$0.035/image; OpenRouter bills tokens",
+  },
+  "openai/gpt-image-2.6-sunburst": {
+    kind: "per_image",
+    usd: 0.13,
+    note: "OpenRouter playground: ~$0.13 at 16:9 high quality (1536x864)",
+  },
+  "openai/gpt-image-2.6-flare": {
     kind: "per_tokens",
     inputUsdPerM: 8,
     imageOutputUsdPerM: 30,
     estimatedInputTokens: 1500,
     estimatedImageOutputTokens: 1056,
-    note: "GPT Image 2.5 Flare: ~1K output + prompt/ref @ $8/M in, $30/M image out",
-  },
-  "sourceful/riverflow-v2.5-fast": {
-    kind: "per_image",
-    usd: 0.019,
-    note: "OpenRouter: from $0.019/image (dynamic; scales with reasoning effort and resolution)",
-  },
-  "krea/krea-2-large": {
-    kind: "per_image",
-    usd: 0.06,
-    note: "OpenRouter: from $0.06/image",
-  },
-  "meta/muse-image": {
-    kind: "per_image",
-    usd: 0.01,
-    note: "OpenRouter: $0.01/image",
+    note: "GPT Image 2.6 Flare at medium quality: ~1536x864 + prompt/ref @ $8/M in, $30/M image out",
   },
 };
 
 /** 16:9 at 1K — used for megapixel-based models (Flux). */
 const FLUX_1K_16_9_MEGAPIXELS = (1024 * 576) / 1_000_000;
 
-const DEFAULT_PRICED_MODEL = "meta/muse-image";
+const DEFAULT_PRICED_MODEL = "microsoft/mai-image-2.7-flash";
 
 export function getImageCostUsd(modelId) {
   const entry =

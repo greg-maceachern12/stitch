@@ -46,6 +46,64 @@ export function requireOpenRouterApiKey(routeLabel) {
 }
 
 /**
+ * Build a validated request body for OpenRouter's Image API (`POST /api/v1/images`).
+ * Only includes parameters supported by the resolved model so providers never
+ * receive unsupported sizing or quality fields (for example `resolution` on
+ * MAI/OpenAI or `quality: "medium"` on FLUX 3.1).
+ */
+export function buildOpenRouterImageRequestBody({
+  model,
+  prompt,
+  aspectRatio,
+  inputReferences,
+  resolution,
+  quality,
+}) {
+  const modelConfig = getImageModel(model);
+  const { resolutions, qualities, maxReferences = 0 } =
+    modelConfig.supportedParams ?? {};
+
+  const body = {
+    model: modelConfig.id,
+    prompt,
+  };
+
+  if (typeof aspectRatio === "string" && aspectRatio.length > 0) {
+    body.aspect_ratio = aspectRatio;
+  }
+
+  const resolvedResolution =
+    Array.isArray(resolutions) && resolutions.includes(resolution)
+      ? resolution
+      : Array.isArray(resolutions) && resolutions.includes(modelConfig.resolution)
+        ? modelConfig.resolution
+        : undefined;
+  if (resolvedResolution) {
+    body.resolution = resolvedResolution;
+  }
+
+  const resolvedQuality =
+    Array.isArray(qualities) && qualities.includes(quality)
+      ? quality
+      : Array.isArray(qualities) && qualities.includes(modelConfig.quality)
+        ? modelConfig.quality
+        : undefined;
+  if (resolvedQuality) {
+    body.quality = resolvedQuality;
+  }
+
+  if (
+    maxReferences > 0 &&
+    Array.isArray(inputReferences) &&
+    inputReferences.length > 0
+  ) {
+    body.input_references = inputReferences.slice(0, maxReferences);
+  }
+
+  return body;
+}
+
+/**
  * Dedicated Image API (`POST /api/v1/images`). All Stitch image models go
  * through this endpoint — not chat/completions.
  */
@@ -58,20 +116,14 @@ export async function generateOpenRouterImage({
   quality,
 }) {
   const apiKey = requireOpenRouterApiKey("Image generation route");
-  const body = {
+  const body = buildOpenRouterImageRequestBody({
     model,
     prompt,
-    aspect_ratio: aspectRatio,
-  };
-  if (typeof resolution === "string" && resolution.length > 0) {
-    body.resolution = resolution;
-  }
-  if (typeof quality === "string" && quality.length > 0) {
-    body.quality = quality;
-  }
-  if (Array.isArray(inputReferences) && inputReferences.length > 0) {
-    body.input_references = inputReferences;
-  }
+    aspectRatio,
+    inputReferences,
+    resolution,
+    quality,
+  });
 
   const response = await fetch(OPENROUTER_IMAGES_URL, {
     method: "POST",

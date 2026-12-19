@@ -26,8 +26,9 @@ export const IMAGE_MODEL_TIER_ORDER = /** @type {ImageModelTier[]} */ ([
 
 /**
  * Cost-first mix for high-volume book illustration.
- * Every model accepts a style reference. Resolution is pinned to 1K when the
- * provider would otherwise default higher.
+ * Every model uses OpenRouter's Image API (`POST /api/v1/images`) and accepts
+ * a style reference. Resolution/quality are pinned per model to match each
+ * provider's supported parameters and avoid silent 2K/4K or auto-quality spikes.
  *
  * @type {Record<string, {
  *   label: string;
@@ -35,6 +36,11 @@ export const IMAGE_MODEL_TIER_ORDER = /** @type {ImageModelTier[]} */ ([
  *   tier: ImageModelTier;
  *   resolution?: string;
  *   quality?: string;
+ *   supportedParams: {
+ *     resolutions?: string[];
+ *     qualities?: string[];
+ *     maxReferences: number;
+ *   };
  * }>}
  */
 export const IMAGE_MODELS = {
@@ -43,17 +49,28 @@ export const IMAGE_MODELS = {
     logoUrl: "/model-logos/flux.png",
     tier: "cheap",
     resolution: "1K",
+    supportedParams: {
+      resolutions: ["768", "1K", "1.5K", "2K", "4K"],
+      maxReferences: 10,
+    },
   },
   "microsoft/mai-image-2.7-flash": {
     label: "MAI Image 2.7 Flash",
     logoUrl: "/model-logos/microsoft.png",
     tier: "cheap",
+    supportedParams: {
+      maxReferences: 5,
+    },
   },
   "meta/muse-image-2": {
     label: "Muse Image 2",
     logoUrl: "/model-logos/meta.png",
     tier: "cheap",
     resolution: "1K",
+    supportedParams: {
+      resolutions: ["512", "768", "1K", "1.5K", "2K", "2.5K", "3.5K", "4K"],
+      maxReferences: 10,
+    },
   },
   "black-forest-labs/flux-3-1-image": {
     label: "FLUX 3.1 Fast",
@@ -61,39 +78,69 @@ export const IMAGE_MODELS = {
     tier: "balanced",
     resolution: "1K",
     quality: "low",
+    supportedParams: {
+      resolutions: ["1K", "1.5K", "2K", "2.5K", "3.5K", "4K"],
+      qualities: ["low", "high"],
+      maxReferences: 10,
+    },
   },
   "bytedance-seed/seedream-5-5": {
     label: "Seedream 5.5",
     logoUrl: "/model-logos/bytedance.png",
     tier: "balanced",
     resolution: "1K",
+    supportedParams: {
+      resolutions: ["1K", "1.5K", "2K"],
+      maxReferences: 10,
+    },
   },
   "google/gemini-nano-banana-2.1": {
     label: "Nano Banana 2.1",
     logoUrl: "/model-logos/google.png",
     tier: "balanced",
     resolution: "1K",
+    supportedParams: {
+      resolutions: ["1K", "2K", "4K"],
+      maxReferences: 14,
+    },
   },
   "google/gemini-nano-banana-3": {
     label: "Nano Banana 3",
     logoUrl: "/model-logos/google.png",
     tier: "best",
     resolution: "1K",
+    supportedParams: {
+      resolutions: ["1K", "2K", "4K", "8K"],
+      maxReferences: 14,
+    },
   },
   "microsoft/mai-image-2.7": {
     label: "MAI Image 2.7",
     logoUrl: "/model-logos/microsoft.png",
     tier: "best",
+    supportedParams: {
+      maxReferences: 5,
+    },
   },
   "openai/gpt-image-2.6-sunburst": {
     label: "GPT Image 2.6 Sunburst",
     logoUrl: "/model-logos/openai.png",
     tier: "best",
+    quality: "high",
+    supportedParams: {
+      qualities: ["auto", "low", "medium", "high", "xhigh", "max"],
+      maxReferences: 16,
+    },
   },
   "openai/gpt-image-2.6-flare": {
     label: "GPT Image 2.6 Flare",
     logoUrl: "/model-logos/openai.png",
     tier: "fast",
+    quality: "medium",
+    supportedParams: {
+      qualities: ["auto", "low", "medium", "high", "xhigh", "max"],
+      maxReferences: 16,
+    },
   },
 };
 

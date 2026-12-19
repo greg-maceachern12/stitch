@@ -72,7 +72,7 @@ export const IMAGE_MODEL_COST_USD = {
   "openai/gpt-image-2.6-sunburst": {
     kind: "per_image",
     usd: 0.13,
-    note: "OpenRouter playground: ~$0.13 at 16:9 default quality",
+    note: "OpenRouter playground: ~$0.13 at 16:9 high quality (1536x864)",
   },
   "openai/gpt-image-2.6-flare": {
     kind: "per_tokens",
@@ -80,7 +80,7 @@ export const IMAGE_MODEL_COST_USD = {
     imageOutputUsdPerM: 30,
     estimatedInputTokens: 1500,
     estimatedImageOutputTokens: 1056,
-    note: "GPT Image 2.6 Flare: ~1K output + prompt/ref @ $8/M in, $30/M image out",
+    note: "GPT Image 2.6 Flare at medium quality: ~1536x864 + prompt/ref @ $8/M in, $30/M image out",
   },
 };
 

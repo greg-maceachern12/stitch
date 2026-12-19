@@ -26,8 +26,12 @@ function providerMessage(error) {
   );
 }
 
-function isProviderError(error) {
-  return providerStatus(error) >= 400;
+function shouldRetryWithoutReference(error) {
+  const status = providerStatus(error);
+  if (status === 401 || status === 402 || status === 403 || status === 429) {
+    return false;
+  }
+  return status >= 400;
 }
 
 function toDataUrl(b64, mediaType) {
@@ -177,6 +181,8 @@ export async function generateImage(prompt, imageStyle, imageModel) {
       prompt: safePrompt,
       imageStyle: style.id,
       imageModel: model,
+      resolution: imageModelConfig.resolution ?? null,
+      quality: imageModelConfig.quality ?? null,
       referenceImage: hasReferenceImage,
     }),
   });
@@ -204,7 +210,7 @@ export async function generateImage(prompt, imageStyle, imageModel) {
     try {
       response = await sendImageRequest(requestWithAspect);
     } catch (error) {
-      if (!hasReferenceImage || !isProviderError(error)) {
+      if (!hasReferenceImage || !shouldRetryWithoutReference(error)) {
         throw error;
       }
 

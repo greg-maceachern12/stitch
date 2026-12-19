@@ -24,6 +24,14 @@ export const IMAGE_MODEL_TIER_ORDER = /** @type {ImageModelTier[]} */ ([
   "fast",
 ]);
 
+/** Variant id for `StitchLinearBadge` (maps to `.stitch-linear-badge--*`). */
+export const IMAGE_MODEL_TIER_BADGE_VARIANT = /** @type {Record<ImageModelTier, string>} */ ({
+  cheap: "cheap",
+  balanced: "balanced",
+  best: "best",
+  fast: "fast",
+});
+
 /**
  * Cost-first mix for high-volume book illustration.
  * Every model uses OpenRouter's Image API (`POST /api/v1/images`) and accepts

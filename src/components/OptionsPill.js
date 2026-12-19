@@ -8,7 +8,9 @@ import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_OPTION_GROUPS,
   IMAGE_MODEL_OPTIONS,
+  IMAGE_MODEL_TIER_BADGE_VARIANT,
 } from "@/lib/imageModels";
+import StitchLinearBadge from "@/components/StitchLinearBadge";
 import { isSectionArtMode, ILLUSTRATION_MODES } from "@/lib/illustrationModes";
 import {
   getStoredOpenRouterApiKey,
@@ -212,9 +214,20 @@ function ModelRow({ imageModel, onImageModelChange, disabled }) {
         <span className="min-w-0 truncate text-[13px] text-foreground">
           {selected.label}
         </span>
-        <span className="hidden shrink-0 text-[10px] uppercase tracking-[0.12em] text-muted sm:inline">
+        <StitchLinearBadge
+          variant={
+            IMAGE_MODEL_TIER_BADGE_VARIANT[selected.tier] ?? "cheap"
+          }
+        >
           {selected.tierLabel}
-        </span>
+        </StitchLinearBadge>
+        <StitchLinearBadge
+          variant="muted"
+          className="hidden sm:inline-flex"
+          title="Approximate cost per illustration"
+        >
+          {selected.costLabel}
+        </StitchLinearBadge>
         <ChevronDown
           className="pointer-events-none h-3.5 w-3.5 shrink-0 text-muted"
           aria-hidden

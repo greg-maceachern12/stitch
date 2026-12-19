@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { requestProAccess } from "@/lib/client/proAccessRequest";
+import StitchLinearBadge from "@/components/StitchLinearBadge";
 import { PRO_FEATURES } from "@/lib/proFeatures";
 
 const FOCUSABLE_SELECTOR =
@@ -424,9 +425,7 @@ export default function StitchProChiclet({ className = "", modalControl }) {
           <span className="font-display-semibold text-[13px] text-[var(--pro-navy)]">
             Stitch Pro
           </span>
-          <span className="stitch-pro-badge rounded-full px-1.5 py-px text-[9px] font-semibold uppercase tracking-wider">
-            Pro
-          </span>
+          <StitchLinearBadge variant="pro">Pro</StitchLinearBadge>
         </span>
       </button>
 

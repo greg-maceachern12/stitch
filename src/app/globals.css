@@ -564,27 +564,18 @@
     transform: translateY(0);
   }
 
-  .home-hero-image {
-    animation: home-hero-image-in 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  }
-
   .home-hero-scrim {
-    background: linear-gradient(
-      180deg,
-      rgba(251, 251, 249, 0.72) 0%,
-      rgba(251, 251, 249, 0.88) 45%,
-      var(--background) 100%
-    );
+    background: linear-gradient(transparent 42%, #1d100f 100%);
   }
 
-  @keyframes home-hero-image-in {
-    from {
-      opacity: 0;
-      transform: scale(1.04);
-    }
-    to {
-      opacity: 1;
-      transform: scale(1);
+  @media (min-width: 768px) {
+    .home-hero-scrim {
+      background: linear-gradient(
+        90deg,
+        rgba(29, 16, 15, 0.92),
+        rgba(29, 16, 15, 0.72) 43%,
+        transparent 69%
+      );
     }
   }
 

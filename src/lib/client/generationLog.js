@@ -1,3 +1,4 @@
+import { IMAGE_LIMIT } from "./generationQueue";
 import { logInfo } from "@/lib/api/logger";
 import { getImageModel } from "@/lib/imageModels";
 import {
@@ -19,6 +20,7 @@ export function logGenerationStart({
   proUnlocked,
   fullBookUnlocked,
   storyAtlasEnabled = false,
+  consistentCharacters = false,
   concurrency,
   chapterTargetCounts = null,
 }) {
@@ -28,6 +30,7 @@ export function logGenerationStart({
     illustrationMode,
     fullBookUnlocked,
     storyAtlasEnabled,
+    consistentCharacters,
   });
   const chaptersToIllustrate = getIllustrationChapterCount(
     storyChapterCount,
@@ -38,6 +41,7 @@ export function logGenerationStart({
     illustrationMode,
     fullBookUnlocked,
     storyAtlasEnabled,
+    consistentCharacters,
     chapterCount: storyChapterCount,
     chapterTargetCounts,
   });
@@ -54,11 +58,13 @@ export function logGenerationStart({
     proUnlocked,
     fullBook: resolved.fullBookUnlocked,
     storyAtlasEnabled: resolved.storyAtlasEnabled,
+    consistentCharacters: resolved.consistentCharacters,
     storyChapterCount,
     allChapterCount: allChapters.length,
     chaptersToIllustrate,
     maxIllustratedChapters: MAX_ILLUSTRATED_CHAPTERS,
     estimatedImages,
-    pipelineConcurrency: concurrency,
+    chapterConcurrency: concurrency,
+    imageConcurrency: IMAGE_LIMIT,
   });
 }

@@ -6,7 +6,6 @@ import Link from "next/link";
 import {
   ArrowRight,
   ArrowUpRight,
-  BookMarked,
   BookOpen,
   Layers,
   Palette,
@@ -26,8 +25,8 @@ const VALUE_PROPS = [
   },
   {
     icon: Shield,
-    title: "Spoiler-safe",
-    body: "Images only ever draw on text up to your current chapter, so nothing later in the book gets revealed early.",
+    title: "Spoiler-aware",
+    body: "Stitch asks the model to show what you know at that point in the story and leave later twists out of the picture.",
   },
   {
     icon: Layers,
@@ -161,9 +160,8 @@ export default function Home() {
 
               <Reveal delay={120}>
                 <p className="mx-auto mt-6 max-w-lg text-base leading-relaxed text-muted sm:text-lg">
-                  Upload any EPUB and Stitch paints lore-accurate illustrations
-                  into every chapter — then hands you back a finished illustrated
-                  ebook.
+                  Upload an EPUB and Stitch turns the book’s most vivid passages
+                  into illustrations in your chosen style.
                 </p>
               </Reveal>
 
@@ -250,14 +248,14 @@ export default function Home() {
                         Beyond the free preview
                       </h2>
                       <p className="mt-4 text-base leading-relaxed text-muted">
-                        Your first three chapters stay free. Pro opens the full
-                        toolkit — Story Atlas, in-chapter art, and custom image
-                        models.
+                        Your first three chapters stay free. With Pro, choose your
+                        image model, add in-chapter art and a Story Atlas, and keep
+                        characters recognizable across scenes.
                       </p>
                     </div>
                   </Reveal>
 
-                  <div className="relative mt-10 grid gap-4 sm:grid-cols-3">
+                  <div className="relative mt-10 grid gap-4 sm:grid-cols-2">
                     {PRO_FEATURES.map((feature, index) => (
                       <ProFeatureCard
                         key={feature.id}

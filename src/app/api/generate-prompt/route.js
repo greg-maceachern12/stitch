@@ -4,13 +4,19 @@ import { generateImagePrompt } from "@/lib/api/promptGeneration";
 export async function POST(request) {
   return handlePost(
     request,
-    async ({ bookTitle, chapterTitle, imageStyle }) => {
+    async ({ bookTitle, chapterTitle, chapterText, imageStyle, cast }) => {
       const response = await generateImagePrompt(
         bookTitle,
         chapterTitle,
-        imageStyle
+        imageStyle,
+        chapterText,
+        cast
       );
-      return Response.json({ response });
+      if (typeof response === "string") return Response.json({ response });
+      return Response.json({
+        response: response.prompt,
+        characterIds: response.characterIds,
+      });
     },
     "POST /api/generate-prompt"
   );

@@ -1,9 +1,11 @@
+import { isCharacterImage } from "@/lib/characterReferences";
+import { MAX_REFERENCE_CHARACTERS } from "@/lib/storyAtlas/constants";
 import { getImageModel } from "@/lib/imageModels";
 import { getImageStyle } from "@/lib/imageStyles";
 import { softenImagePrompt } from "@/lib/imagePromptSafety";
 import { resolveStyleReferenceForApi } from "@/lib/server/styleReference";
 import { ApiError } from "./errors";
-import { logApiCall, summarizePayload, truncate } from "./logger";
+import { logApiCall, summarizePayload } from "./logger";
 import { generateOpenRouterImage } from "./openrouter";
 
 const PLACEHOLDER_IMAGE =
@@ -11,28 +13,6 @@ const PLACEHOLDER_IMAGE =
 
 /** Landscape ratio for all generated book images (OpenRouter Image API). */
 const DEFAULT_IMAGE_ASPECT_RATIO = "16:9";
-
-function providerStatus(error) {
-  return error.status ?? error.statusCode ?? error.rawResponse?.status ?? 502;
-}
-
-function providerMessage(error) {
-  return (
-    error.error?.message ||
-    error.body?.error?.message ||
-    error.body?.message ||
-    error.message ||
-    "Image provider failed"
-  );
-}
-
-function shouldRetryWithoutReference(error) {
-  const status = providerStatus(error);
-  if (status === 401 || status === 402 || status === 403 || status === 429) {
-    return false;
-  }
-  return status >= 400;
-}
 
 function toDataUrl(b64, mediaType) {
   const type = mediaType || "image/png";
@@ -59,56 +39,18 @@ function extractImageUrls(payload) {
     .filter(Boolean);
 }
 
-/** Log-friendly view of an Image API response (no full base64). */
-function summarizeImageResponse(payload) {
-  if (!payload || typeof payload !== "object") {
-    return { present: false };
+function selectPortraits(entries, limit) {
+  if (!Array.isArray(entries)) return [];
+  const portraits = new Map();
+  for (const entry of entries.slice(0, MAX_REFERENCE_CHARACTERS)) {
+    if (portraits.size >= limit) break;
+    if (typeof entry?.id !== "string" || !entry.id || portraits.has(entry.id)) continue;
+    if (typeof entry.name !== "string" || !entry.name.trim()) continue;
+    if (!isCharacterImage(entry.imageUrl)) continue;
+    const name = entry.name.replace(/[\r\n]+/g, " ").trim().slice(0, 120);
+    portraits.set(entry.id, { name, imageUrl: entry.imageUrl });
   }
-
-  const data = payload.data;
-  const imageEntries = Array.isArray(data)
-    ? data.map((image, index) => {
-        const url = image?.url;
-        const b64 = image?.b64_json ?? image?.b64Json;
-        if (typeof url === "string" && url.length > 0) {
-          return { index, urlType: "remote", urlPreview: truncate(url, 80) };
-        }
-        if (typeof b64 === "string" && b64.length > 0) {
-          return {
-            index,
-            urlType: "data",
-            mediaType: image?.media_type ?? image?.mediaType ?? null,
-            urlLength: b64.length,
-          };
-        }
-        return { index, url: null, keys: Object.keys(image || {}) };
-      })
-    : null;
-
-  return {
-    created: payload.created ?? null,
-    payloadKeys: Object.keys(payload),
-    imageCount: Array.isArray(data) ? data.length : 0,
-    images: imageEntries,
-    usage: payload.usage ?? null,
-  };
-}
-
-function urlsFromResponse(payload) {
-  return {
-    urls: extractImageUrls(payload),
-    payload,
-  };
-}
-
-function buildInputReferences(referenceDataUrl) {
-  if (!referenceDataUrl) return undefined;
-  return [
-    {
-      type: "image_url",
-      image_url: { url: referenceDataUrl },
-    },
-  ];
+  return [...portraits.values()];
 }
 
 async function sendImageRequest({
@@ -117,29 +59,44 @@ async function sendImageRequest({
   style,
   includeReferenceImage,
   referenceDataUrl,
+  portraits,
   aspectRatio = DEFAULT_IMAGE_ASPECT_RATIO,
   resolution,
   quality,
 }) {
-  const useReference =
-    includeReferenceImage && referenceDataUrl && style.referenceInstruction;
-  const prompt = useReference
-    ? `${fullPrompt} ${style.referenceInstruction}`
-    : fullPrompt;
+  const urls = [];
+  const instructions = [fullPrompt];
+  if (includeReferenceImage && referenceDataUrl && style.referenceInstruction) {
+    urls.push(referenceDataUrl);
+    instructions.push(style.referenceInstruction);
+  }
+  if (portraits.length) {
+    for (const portrait of portraits) {
+      urls.push(portrait.imageUrl);
+      instructions.push(`Image ${urls.length} identifies ${JSON.stringify(portrait.name)}.`);
+    }
+    instructions.push("Use these portraits only for the broad silhouettes and colors of distant figures already in the scene. Preserve the setting, viewpoint and scale. Follow the passage for pose and attire. Never add or enlarge a figure, reproduce facial detail or copy portrait framing.");
+  }
 
   return generateOpenRouterImage({
     model,
-    prompt,
+    prompt: instructions.join(" "),
     aspectRatio,
     resolution,
     quality,
-    inputReferences: useReference
-      ? buildInputReferences(referenceDataUrl)
-      : undefined,
+    inputReferences: urls.map((url) => ({
+      type: "image_url",
+      image_url: { url },
+    })),
   });
 }
 
-export async function generateImage(prompt, imageStyle, imageModel) {
+export async function generateImage(
+  prompt,
+  imageStyle,
+  imageModel,
+  characterReferences
+) {
   if (!prompt || typeof prompt !== "string") {
     throw new ApiError("prompt is required", 400);
   }
@@ -171,6 +128,10 @@ export async function generateImage(prompt, imageStyle, imageModel) {
     }
   }
   const hasReferenceImage = Boolean(referenceDataUrl);
+  const portraits = selectPortraits(
+    characterReferences,
+    imageModelConfig.supportedParams.maxReferences - Number(hasReferenceImage)
+  );
 
   const log = logApiCall("OpenRouter image", {
     provider: "openrouter",
@@ -184,6 +145,7 @@ export async function generateImage(prompt, imageStyle, imageModel) {
       resolution: imageModelConfig.resolution ?? null,
       quality: imageModelConfig.quality ?? null,
       referenceImage: hasReferenceImage,
+      characterReferenceCount: portraits.length,
     }),
   });
 
@@ -193,84 +155,32 @@ export async function generateImage(prompt, imageStyle, imageModel) {
     style,
     includeReferenceImage: hasReferenceImage,
     referenceDataUrl,
+    portraits,
     resolution: imageModelConfig.resolution,
     quality: imageModelConfig.quality,
   };
 
   try {
     let retriedWithoutReference = false;
-    let retriedEmptyResponse = false;
     let response;
-
-    const requestWithAspect = {
-      ...baseRequest,
-      aspectRatio: DEFAULT_IMAGE_ASPECT_RATIO,
-    };
-
     try {
-      response = await sendImageRequest(requestWithAspect);
+      response = await sendImageRequest(baseRequest);
     } catch (error) {
-      if (!hasReferenceImage || !shouldRetryWithoutReference(error)) {
-        throw error;
-      }
-
+      if (!hasReferenceImage || !error.invalidReference) throw error;
       retriedWithoutReference = true;
-      console.warn(
-        "OpenRouter image request failed with a style reference; retrying without the reference image.",
-        {
-          model,
-          status: providerStatus(error),
-          error: providerMessage(error),
-        }
-      );
+      console.warn("OpenRouter rejected the style reference. Retrying without it.", { model });
       response = await sendImageRequest({
-        ...requestWithAspect,
+        ...baseRequest,
         includeReferenceImage: false,
-        referenceDataUrl: null,
       });
     }
 
-    let { urls, payload } = urlsFromResponse(response);
-    const activeRequest = retriedWithoutReference
-      ? {
-          ...requestWithAspect,
-          includeReferenceImage: false,
-          referenceDataUrl: null,
-        }
-      : requestWithAspect;
-
-    if (urls.length === 0) {
-      console.warn(
-        "OpenRouter returned no image URLs; retrying once with the same request.",
-        { model, response: summarizeImageResponse(payload) }
-      );
-      retriedEmptyResponse = true;
-      response = await sendImageRequest(activeRequest);
-      ({ urls, payload } = urlsFromResponse(response));
-    }
-
-    if (urls.length > 0) {
-      log.finish({
-        images: urls.length,
-        retriedWithoutReference,
-        retriedEmptyResponse,
-      });
-      return urls;
-    }
-
-    log.fail(new ApiError("No image URL returned from provider", 502), {
-      status: 502,
-      response: summarizeImageResponse(payload),
-      retriedEmptyResponse,
-    });
-    throw new ApiError("No image URL returned from provider", 502);
+    const urls = extractImageUrls(response);
+    if (!urls.length) throw new ApiError("No image URL returned from provider", 502);
+    log.finish({ images: urls.length, retriedWithoutReference });
+    return urls;
   } catch (error) {
-    if (!(error instanceof ApiError)) {
-      const status = providerStatus(error);
-      const message = providerMessage(error);
-      log.fail(error, { status, providerMessage: truncate(message, 200) });
-      throw new ApiError(`Image provider failed: ${message}`, status);
-    }
+    log.fail(error);
     throw error;
   }
 }

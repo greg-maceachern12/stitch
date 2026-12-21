@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
 import { DEFAULT_IMAGE_STYLE } from "@/lib/imageStyles";
 import {
@@ -32,8 +32,9 @@ import {
   flattenToc,
   parseEpubFile,
 } from "@/lib/epub/chapters";
+import { createGenerationApi } from "@/lib/client/api";
 import { logGenerationStart } from "@/lib/client/generationLog";
-import { estimateStoryChapterTargetCounts } from "@/lib/epub/illustrationEstimates";
+import { analyzeStoryChapters } from "@/lib/epub/illustrationEstimates";
 import { runImagePipeline } from "@/lib/epub/imagePipeline";
 import { extractBookIdentity } from "@/lib/storyAtlas/metadata";
 import { shouldGenerateStoryAtlas } from "@/lib/storyAtlas/enabled";
@@ -41,7 +42,11 @@ import { prepareStoryAtlasForEpub } from "@/lib/storyAtlas/prepareStoryAtlas";
 import { runStoryAtlasPipeline } from "@/lib/storyAtlas/atlasPipeline";
 
 const FALLBACK_COVER = "https://i.imgur.com/c4VGri2.jpeg";
-const PIPELINE_CONCURRENCY = 4;
+const CHAPTER_CONCURRENCY = 4;
+const DEFAULT_CHARACTER_OPTIONS = {
+  storyAtlasEnabled: false,
+  consistentCharacters: false,
+};
 const UNLOCK_SOURCE = {
   PASSCODE: "passcode",
   API_KEY: "apiKey",
@@ -97,7 +102,7 @@ async function loadParsedBook(epubFile, fullBookUnlocked = false) {
   const cover = await readBookCover(epubReader);
   const allChapters = flattenToc(toc);
   const storyChapters = extractStoryChapters(allChapters);
-  const chapterTargetCounts = await estimateStoryChapterTargetCounts(
+  const { chapterTargetCounts, characterSamples } = await analyzeStoryChapters(
     epubReader,
     storyChapters
   );
@@ -111,6 +116,7 @@ async function loadParsedBook(epubFile, fullBookUnlocked = false) {
     allChapters,
     storyChapters,
     chapterTargetCounts,
+    characterSamples,
   };
 }
 
@@ -133,8 +139,22 @@ export function useIllustratedEpub() {
   const [proUnlocked, setProUnlocked] = useState(false);
   const [proUnlockError, setProUnlockError] = useState("");
   const [fullBookUnlocked, setFullBookUnlocked] = useState(false);
-  const [storyAtlasEnabled, setStoryAtlasEnabled] = useState(false);
+  const [characterOptions, setCharacterOptions] = useState(DEFAULT_CHARACTER_OPTIONS);
+  const { storyAtlasEnabled, consistentCharacters } = characterOptions;
   const unlockSourceRef = useRef(null);
+  const [retryAt, setRetryAt] = useState(0);
+  const [generationError, setGenerationError] = useState("");
+  const runActive = useRef(false);
+  const settings = useMemo(() => ({
+    imageModel: proUnlocked ? imageModel : DEFAULT_IMAGE_MODEL,
+    imageStyle,
+    fullBookUnlocked: proUnlocked && fullBookUnlocked,
+    useSectionArt: shouldUseSectionArt(proUnlocked, illustrationMode),
+    storyAtlasEnabled: shouldGenerateStoryAtlas(proUnlocked, storyAtlasEnabled),
+    consistentCharacters: proUnlocked && consistentCharacters,
+  }), [imageModel, imageStyle, illustrationMode, proUnlocked, fullBookUnlocked,
+    storyAtlasEnabled, consistentCharacters]);
+
   const setIllustrationMode = (mode) => {
     const resolved = getIllustrationMode(mode);
     if (resolved === ILLUSTRATION_MODES.SECTION_ART && !proUnlocked) {
@@ -164,6 +184,7 @@ export function useIllustratedEpub() {
     setBookPreview(null);
     setProgress(null);
     setCompletedDownload(null);
+    setGenerationError("");
   }
 
   function redownload() {
@@ -212,7 +233,8 @@ export function useIllustratedEpub() {
           fullBookUnlocked,
           false,
           storyAtlasEnabled && proUnlocked,
-          parsed.chapterTargetCounts
+          parsed.chapterTargetCounts,
+          consistentCharacters && proUnlocked
         )
       );
     } catch (error) {
@@ -265,7 +287,7 @@ export function useIllustratedEpub() {
     setProUnlocked(false);
     setProUnlockError("");
     setFullBookUnlocked(false);
-    setStoryAtlasEnabled(false);
+    setCharacterOptions(DEFAULT_CHARACTER_OPTIONS);
     setIllustrationModeState(DEFAULT_ILLUSTRATION_MODE);
     setImageModelState(DEFAULT_IMAGE_MODEL);
 
@@ -318,9 +340,10 @@ export function useIllustratedEpub() {
     }
   }
 
-  function setStoryAtlasEnabledState(enabled) {
-    if (!proUnlocked) return;
-    setStoryAtlasEnabled(enabled);
+  function updateCharacterOptions(changes) {
+    if (!proUnlocked || isParsing || isLoading) return;
+    const next = { ...characterOptions, ...changes };
+    setCharacterOptions(next);
 
     if (progress?.phase === PHASES.READY && parsedBookRef.current?.storyChapters) {
       setProgress((current) =>
@@ -329,8 +352,9 @@ export function useIllustratedEpub() {
           parsedBookRef.current.storyChapters,
           current.fullBookUnlocked,
           current.sectionArtEnabled,
-          enabled,
-          parsedBookRef.current.chapterTargetCounts
+          next.storyAtlasEnabled,
+          parsedBookRef.current.chapterTargetCounts,
+          next.consistentCharacters
         )
       );
     }
@@ -351,7 +375,7 @@ export function useIllustratedEpub() {
     setProUnlocked(Boolean(unlockSourceRef.current));
     setProUnlockError("");
     setFullBookUnlocked(false);
-    setStoryAtlasEnabled(false);
+    setCharacterOptions(DEFAULT_CHARACTER_OPTIONS);
     setIllustrationModeState(DEFAULT_ILLUSTRATION_MODE);
     clearParsedBook();
   }
@@ -375,24 +399,37 @@ export function useIllustratedEpub() {
       return null;
     }
 
+    if (runActive.current) return;
+    runActive.current = true;
     setIsLoading(true);
     setCompletedDownload(null);
-    let currentProgress = progress;
+    setGenerationError("");
+    const api = createGenerationApi(setRetryAt);
+    const { epubReader, bookMeta, allChapters, storyChapters } = parsed;
+    const {
+      imageModel: selectedImageModel,
+      fullBookUnlocked: effectiveFullBook,
+      useSectionArt,
+      storyAtlasEnabled: generateAtlas,
+      consistentCharacters: useCharacterReferences,
+    } = settings;
+    const castOptions = {
+      storyAtlasEnabled: generateAtlas,
+      consistentCharacters: useCharacterReferences,
+    };
+    const ready = createReadyProgress(
+      bookMeta.title, storyChapters, effectiveFullBook, useSectionArt,
+      generateAtlas, parsed.chapterTargetCounts, useCharacterReferences
+    );
+    let currentProgress = ready;
+    setProgress(ready);
 
-    try {
-      const { epubReader, bookMeta, allChapters, storyChapters } = parsed;
-      const effectiveImageModel = proUnlocked
-        ? imageModel
-        : DEFAULT_IMAGE_MODEL;
-      const selectedImageModel = getImageModel(effectiveImageModel).id;
+    function reportProgress(update) {
+      currentProgress = update;
+      setProgress(update);
+    }
 
-      const effectiveFullBook = proUnlocked && fullBookUnlocked;
-      const useSectionArt = shouldUseSectionArt(proUnlocked, illustrationMode);
-      const generateAtlas = shouldGenerateStoryAtlas(
-        proUnlocked,
-        storyAtlasEnabled
-      );
-
+    async function generate() {
       logGenerationStart({
         bookMeta,
         storyChapters,
@@ -403,58 +440,59 @@ export function useIllustratedEpub() {
         useSectionArt,
         proUnlocked,
         fullBookUnlocked: effectiveFullBook,
-        storyAtlasEnabled: generateAtlas,
-        concurrency: PIPELINE_CONCURRENCY,
+        ...castOptions,
+        concurrency: CHAPTER_CONCURRENCY,
         chapterTargetCounts: parsed.chapterTargetCounts,
       });
 
       let storyAtlas = null;
-      if (generateAtlas) {
+      let characterReferences;
+      if (generateAtlas || useCharacterReferences) {
         const atlasResult = await runStoryAtlasPipeline({
+          api,
           bookIdentity: parsed.bookIdentity,
+          ...castOptions,
+          characterSamples: useCharacterReferences
+            ? parsed.characterSamples.slice(
+                0,
+                effectiveFullBook ? undefined : MAX_ILLUSTRATED_CHAPTERS
+              )
+            : [],
           imageStyle,
           imageModel: selectedImageModel,
-          initialProgress: {
-            ...(currentProgress ?? {}),
-            bookTitle: bookMeta.title,
-            fullBookUnlocked: effectiveFullBook,
-            sectionArtEnabled: useSectionArt,
-            storyAtlasEnabled: true,
-          },
-          onProgress: (update) => {
-            currentProgress = update;
-            setProgress(update);
-          },
+          initialProgress: currentProgress,
+          onProgress: reportProgress,
         });
 
         if (atlasResult?.plan) {
-          storyAtlas = prepareStoryAtlasForEpub(
-            atlasResult.plan,
-            atlasResult.portraits,
-            bookMeta.title
-          );
+          const { plan, portraits } = atlasResult;
+          if (generateAtlas) {
+            storyAtlas = prepareStoryAtlasForEpub(plan, portraits, bookMeta.title);
+          }
+          if (useCharacterReferences) {
+            characterReferences = plan.characters.map(({ id, name, visualBrief }) => ({
+              id,
+              name,
+              visualBrief,
+              imageUrl: portraits[id] ?? null,
+            }));
+          }
         }
       }
 
       const chapters = await runImagePipeline({
+        api,
         allChapters,
         storyChapters,
         epubReader,
         bookTitle: bookMeta.title,
-        concurrency: PIPELINE_CONCURRENCY,
+        concurrency: CHAPTER_CONCURRENCY,
         imageStyle,
         imageModel: selectedImageModel,
         useSectionArt,
-        initialProgress: {
-          ...(currentProgress ?? {}),
-          sectionArtEnabled: useSectionArt,
-          fullBookUnlocked: effectiveFullBook,
-          chapterTargetCounts: parsed.chapterTargetCounts,
-        },
-        onProgress: (update) => {
-          currentProgress = update;
-          setProgress(update);
-        },
+        characterReferences,
+        initialProgress: currentProgress,
+        onProgress: reportProgress,
       });
 
       currentProgress = setStitchingProgress(
@@ -470,10 +508,19 @@ export function useIllustratedEpub() {
         cover: bookMeta.cover,
         storyAtlas,
         chapters,
+      }).catch((error) => {
+        const keys = error.failedImageKeys;
+        if (!keys?.length) throw error;
+        const count = keys.length === 1 ? "one image" : `${keys.length} images`;
+        throw new Error(
+          `Export stopped because Stitch couldn't read ${count}. Starting over may use additional OpenRouter credits.`,
+          { cause: error }
+        );
       });
 
       setCompletedDownload({
         blob: epubBlob,
+        failures: api.failures,
         title: bookMeta.title,
         cover: bookMeta.cover,
       });
@@ -490,16 +537,18 @@ export function useIllustratedEpub() {
       setProgress(currentProgress);
 
       return { title: bookMeta.title };
+    }
+
+    try {
+      return await generate();
     } catch (error) {
       console.error("Error while processing EPUB:", error);
-      setProgress(
-        createErrorProgress(
-          error.message || "Error while processing EPUB.",
-          currentProgress
-        )
-      );
+      setGenerationError(error.message || "Could not finish this book.");
+      setProgress(ready);
       return null;
     } finally {
+      runActive.current = false;
+      setRetryAt(0);
       setIsLoading(false);
     }
   }
@@ -521,6 +570,8 @@ export function useIllustratedEpub() {
     setImageModel,
     setIllustrationMode,
     completedDownload,
+    generationError,
+    retryAt,
     redownload,
     proUnlocked,
     proUnlockError,
@@ -531,6 +582,8 @@ export function useIllustratedEpub() {
     fullBookUnlocked,
     setFullBookEnabled,
     storyAtlasEnabled,
-    setStoryAtlasEnabled: setStoryAtlasEnabledState,
+    setStoryAtlasEnabled: (enabled) => updateCharacterOptions({ storyAtlasEnabled: enabled }),
+    consistentCharacters,
+    setConsistentCharacters: (enabled) => updateCharacterOptions({ consistentCharacters: enabled }),
   };
 }

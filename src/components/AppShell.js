@@ -47,7 +47,7 @@ export default function AppShell() {
           Turn words into worlds
         </h1>
         <p className="mx-auto max-w-md text-base text-muted">
-          Upload an EPUB and Stitch will create illustation for each chapter.
+          Upload an EPUB and Stitch will illustrate your book.
         </p>
         <div className="flex justify-center pt-1">
           <StitchProChiclet modalControl={proModal} />
@@ -61,6 +61,7 @@ export default function AppShell() {
             cover={epubWorkflow.completedDownload?.cover}
             illustratedCount={illustratedCount}
             onRedownload={epubWorkflow.redownload}
+            failures={epubWorkflow.completedDownload?.failures}
             showProUpsell={!epubWorkflow.proUnlocked}
             onOpenPro={proModal.openModal}
           />
@@ -73,6 +74,7 @@ export default function AppShell() {
             epubFile={epubWorkflow.epubFile}
             isParsing={epubWorkflow.isParsing}
             isLoading={epubWorkflow.isLoading}
+            generationError={epubWorkflow.generationError}
             canVisualize={canStartVisualization(
               epubWorkflow.progress,
               epubWorkflow.isParsing
@@ -92,7 +94,9 @@ export default function AppShell() {
             fullBookUnlocked={epubWorkflow.fullBookUnlocked}
             onFullBookChange={epubWorkflow.setFullBookEnabled}
             storyAtlasEnabled={epubWorkflow.storyAtlasEnabled}
+            consistentCharacters={epubWorkflow.consistentCharacters}
             onStoryAtlasChange={epubWorkflow.setStoryAtlasEnabled}
+            onConsistentCharactersChange={epubWorkflow.setConsistentCharacters}
             bookPreview={epubWorkflow.bookPreview}
           />
         ) : (
@@ -104,11 +108,13 @@ export default function AppShell() {
             isLoading={epubWorkflow.isLoading}
             isParsing={epubWorkflow.isParsing}
             progress={epubWorkflow.progress}
+            retryAt={epubWorkflow.retryAt}
             imageModel={epubWorkflow.imageModel}
             illustrationMode={epubWorkflow.illustrationMode}
             proUnlocked={epubWorkflow.proUnlocked}
             fullBookUnlocked={epubWorkflow.fullBookUnlocked}
             storyAtlasEnabled={epubWorkflow.storyAtlasEnabled}
+            consistentCharacters={epubWorkflow.consistentCharacters}
             onOpenPro={proModal.openModal}
           />
         )}

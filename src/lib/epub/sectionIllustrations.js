@@ -1,14 +1,16 @@
+import { visibleCharacterIds } from "@/lib/characterReferences";
+import { chooseMockScene } from "@/lib/imageComposition";
 import { escapeXml } from "./xhtml";
 
-const MIN_PARAGRAPH_CHARS = 120;
-const MIN_HEADING_CHARS = 8;
-const EXCERPT_CHARS = 1200;
-const MAX_SELECTION_CANDIDATES = 48;
 export const WORDS_PER_ILLUSTRATION = 1000;
-export const MIN_SECTION_ILLUSTRATIONS_PER_CHAPTER = 1;
 export const MAX_SECTION_ILLUSTRATIONS_PER_CHAPTER = 6;
 
-const CANDIDATE_SELECTOR = "h2, h3, h4, h5, h6, p";
+const ANCHOR_SELECTOR = "p, h2, h3, h4, h5, h6, blockquote, div, pre";
+const BLOCK_SELECTOR = [
+  ANCHOR_SELECTOR,
+  "h1, article, section, main, aside, header, footer, nav, address, hr",
+  "ol, ul, li, dl, dt, dd, table, tr, td, th, caption, figure, figcaption",
+].join(", ");
 const SKIP_TEXT_PATTERNS = [
   /^chapter\s+\d+$/i,
   /^contents?$/i,
@@ -29,80 +31,21 @@ function countWords(value) {
   return text.split(/\s+/).length;
 }
 
-function compactExcerpt(value, max = EXCERPT_CHARS) {
-  const text = normalizeWhitespace(value);
-  if (text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
-}
-
-function isHeading(element) {
-  return /^H[2-6]$/i.test(element.tagName);
-}
-
-function isMeaningfulText(text, element) {
-  if (!text) return false;
-  if (SKIP_TEXT_PATTERNS.some((pattern) => pattern.test(text))) return false;
-  if (isHeading(element)) return text.length >= MIN_HEADING_CHARS;
-  return text.length >= MIN_PARAGRAPH_CHARS;
-}
-
-function contextTextFor(element) {
-  const pieces = [normalizeWhitespace(element.textContent)];
-
-  if (isHeading(element)) {
-    let sibling = element.nextElementSibling;
-    while (sibling && pieces.join(" ").length < EXCERPT_CHARS) {
-      if (sibling.matches?.("p, h2, h3, h4, h5, h6")) {
-        const text = normalizeWhitespace(sibling.textContent);
-        if (text) pieces.push(text);
-        if (/^H[2-6]$/i.test(sibling.tagName)) break;
-      }
-      sibling = sibling.nextElementSibling;
-    }
-  }
-
-  return compactExcerpt(pieces.join(" "));
-}
-
-function candidateScore(candidate) {
-  const text = candidate.excerpt.toLowerCase();
-  const quotedText = (candidate.excerpt.match(/[“”"]/g) || []).length;
-  const sensoryWords = [
-    "blood",
-    "fire",
-    "light",
-    "dark",
-    "shadow",
-    "forest",
-    "street",
-    "room",
-    "door",
-    "sky",
-    "storm",
-    "river",
-    "mountain",
-    "sword",
-    "horse",
-    "ship",
-    "castle",
-    "garden",
-    "gold",
-    "smoke",
-  ].filter((word) => text.includes(word)).length;
-
-  return candidate.excerpt.length + sensoryWords * 80 - quotedText * 12;
+function canAnchor(block, text) {
+  return (
+    block.matches?.(ANCHOR_SELECTOR) &&
+    !block.querySelector(BLOCK_SELECTOR) &&
+    !block.closest("figure") &&
+    /[\p{L}\p{N}]/u.test(text) &&
+    !SKIP_TEXT_PATTERNS.some((pattern) => pattern.test(text))
+  );
 }
 
 export function getTargetIllustrationCount(wordCount, candidateCount = Infinity) {
   const words = Math.max(0, Number(wordCount) || 0);
   const candidates = Math.max(0, Number(candidateCount) || 0);
-  if (candidates <= 0) return 0;
-  const byLength = Math.max(1, Math.ceil(words / WORDS_PER_ILLUSTRATION));
-  const minimum = candidates >= MIN_SECTION_ILLUSTRATIONS_PER_CHAPTER
-    ? MIN_SECTION_ILLUSTRATIONS_PER_CHAPTER
-    : 1;
   return Math.min(
-    Math.max(byLength, minimum),
+    Math.ceil(words / WORDS_PER_ILLUSTRATION),
     candidates,
     MAX_SECTION_ILLUSTRATIONS_PER_CHAPTER
   );
@@ -112,74 +55,80 @@ export function prepareChapterForSectionIllustrations(html, chapterIndex = 0) {
   const template = document.createElement("template");
   template.innerHTML = html || "";
 
+  const candidates = [];
+  let anchorCount = 0;
+  let wordCount = 0;
+  let text = "";
+
+  function flush(block) {
+    const excerpt = normalizeWhitespace(text);
+    text = "";
+    if (!excerpt) return;
+
+    const passage = { kind: block.localName || "text", excerpt };
+    if (canAnchor(block, excerpt)) {
+      passage.anchorId = `stitch-ch-${chapterIndex + 1}-sec-${++anchorCount}`;
+      block.setAttribute("data-stitch-anchor", passage.anchorId);
+    }
+    candidates.push(passage);
+    wordCount += countWords(excerpt);
+  }
+
+  function visit(parent, block) {
+    for (const node of parent.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        text += node.data;
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        if (node.matches("script, style, template, svg, picture")) continue;
+        if (node.matches("br")) {
+          text += " ";
+        } else if (node.matches(BLOCK_SELECTOR)) {
+          flush(block);
+          visit(node, node);
+          flush(node);
+        } else {
+          visit(node, block);
+        }
+      }
+    }
+  }
+
+  visit(template.content, template.content);
+  flush(template.content);
   template.content.querySelectorAll("img, figure, picture, svg").forEach((node) => {
     node.remove();
   });
 
-  const candidates = [];
-  const elements = Array.from(template.content.querySelectorAll(CANDIDATE_SELECTOR));
-
-  elements.forEach((element, index) => {
-    const text = normalizeWhitespace(element.textContent);
-    if (!isMeaningfulText(text, element)) return;
-
-    const anchorId = `stitch-ch-${chapterIndex + 1}-sec-${candidates.length + 1}`;
-    element.setAttribute("data-stitch-anchor", anchorId);
-
-    candidates.push({
-      anchorId,
-      index,
-      kind: element.tagName.toLowerCase(),
-      text,
-      excerpt: contextTextFor(element),
-    });
-  });
-
-  const wordCount = countWords(template.content.textContent);
-
-  const selectionCandidates = [...candidates]
-    .sort((a, b) => candidateScore(b) - candidateScore(a))
-    .slice(0, MAX_SELECTION_CANDIDATES)
-    .sort((a, b) => a.index - b.index);
-
   return {
     html: template.innerHTML,
     candidates,
-    selectionCandidates,
-    targetCount: getTargetIllustrationCount(wordCount, candidates.length),
+    targetCount: getTargetIllustrationCount(wordCount, anchorCount),
   };
 }
 
 export function buildFallbackSectionSelections({
-  bookTitle,
   chapterTitle,
   imageStyle,
   candidates,
   targetCount,
 }) {
-  const count = Math.min(
-    Math.max(0, Number(targetCount) || 0),
-    candidates.length
+  if (!(targetCount > 0)) return [];
+  const scene = chooseMockScene(
+    candidates.filter((candidate) => candidate.anchorId),
+    imageStyle
   );
-
-  return [...candidates]
-    .sort((a, b) => candidateScore(b) - candidateScore(a))
-    .slice(0, count)
-    .sort((a, b) => a.index - b.index)
-    .map((candidate, index) => ({
-      anchorId: candidate.anchorId,
-      prompt: [
-        `Illustrate this moment from ${bookTitle || "the book"}, chapter "${chapterTitle || "Untitled"}".`,
-        candidate.excerpt,
-        `Scene-specific ${imageStyle || "illustration"} with atmospheric surroundings, objects, lighting, and composition. Fully clothed adults only if people appear. Avoid close-up faces.`,
-      ].join(" "),
-      altText: `Illustration for section ${index + 1} of ${chapterTitle || "this chapter"}`,
-      caption: "Section illustration",
-    }));
+  if (!scene) return [];
+  return [{
+    ...scene,
+    altText: `Illustration for ${chapterTitle || "this chapter"}`,
+    caption: "Section illustration",
+  }];
 }
 
-export function normalizeSectionSelections(selections, candidates, targetCount) {
-  const allowedAnchors = new Set(candidates.map((candidate) => candidate.anchorId));
+export function normalizeSectionSelections(selections, candidates, targetCount, cast = []) {
+  const allowedAnchors = new Set(
+    candidates.map((candidate) => candidate.anchorId).filter(Boolean)
+  );
   const seenAnchors = new Set();
   const count = Math.min(
     Math.max(0, Number(targetCount) || 0),
@@ -191,7 +140,12 @@ export function normalizeSectionSelections(selections, candidates, targetCount) 
   return selections
     .filter((selection) => {
       const anchorId = selection?.anchorId;
-      if (!allowedAnchors.has(anchorId) || seenAnchors.has(anchorId)) {
+      if (
+        !allowedAnchors.has(anchorId) ||
+        seenAnchors.has(anchorId) ||
+        typeof selection.prompt !== "string" ||
+        !selection.prompt.trim()
+      ) {
         return false;
       }
       seenAnchors.add(anchorId);
@@ -200,13 +154,15 @@ export function normalizeSectionSelections(selections, candidates, targetCount) 
     .slice(0, count)
     .map((selection, index) => ({
       anchorId: selection.anchorId,
+      ...(cast.length && {
+        characterIds: visibleCharacterIds(selection.characterIds, cast),
+      }),
       prompt: normalizeWhitespace(selection.prompt),
       altText:
         normalizeWhitespace(selection.altText) ||
         `Illustration for selected chapter section ${index + 1}`,
       caption: normalizeWhitespace(selection.caption) || "Section illustration",
-    }))
-    .filter((selection) => selection.prompt.length > 0);
+    }));
 }
 
 function escapeRegExp(value) {
@@ -277,7 +233,9 @@ export function insertIllustrationsIntoHtml(html, illustrations = []) {
     .filter((entry) => entry.insertAt >= 0)
     .sort((a, b) => b.insertAt - a.insertAt);
 
-  if (!anchored.length) return html || "";
+  if (anchored.length !== illustrations.length) {
+    throw new Error("Stitch couldn't place an illustration after its passage. Export stopped and the images are still saved.");
+  }
 
   let result = html || "";
 

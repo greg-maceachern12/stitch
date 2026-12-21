@@ -10,6 +10,7 @@ import {
   IMAGE_MODEL_OPTIONS,
   IMAGE_MODEL_TIER_BADGE_VARIANT,
 } from "@/lib/imageModels";
+import { MAX_REFERENCE_CHARACTERS } from "@/lib/storyAtlas/constants";
 import StitchLinearBadge from "@/components/StitchLinearBadge";
 import { isSectionArtMode, ILLUSTRATION_MODES } from "@/lib/illustrationModes";
 import {
@@ -268,7 +269,7 @@ function ToggleRow({ title, hint, checked, onChange, disabled }) {
         <span className="font-display-semibold block text-sm text-foreground">
           {title}
         </span>
-        <span className="mt-0.5 block truncate text-[11px] leading-snug text-muted">
+        <span className="mt-0.5 block text-[11px] leading-snug text-muted">
           {hint}
         </span>
       </span>
@@ -503,6 +504,8 @@ export default function OptionsPill({
   onFullBookChange,
   storyAtlasEnabled = false,
   onStoryAtlasChange,
+  consistentCharacters = false,
+  onConsistentCharactersChange,
   disabled = false,
 }) {
   const detailsRef = useRef(null);
@@ -580,7 +583,7 @@ export default function OptionsPill({
       </summary>
 
       <div
-        className="options-panel absolute left-0 right-0 top-full z-50 mt-2 w-auto origin-top-right overflow-hidden rounded-xl border border-border/80 bg-surface shadow-[0_18px_44px_-18px_rgba(55,53,47,0.22),0_0_0_1px_rgba(55,53,47,0.04)] sm:left-auto sm:w-[min(100vw-2rem,24rem)]"
+        className="options-panel absolute left-0 right-0 top-full z-50 mt-2 w-auto origin-top-right max-h-[80dvh] overflow-y-auto rounded-xl border border-border/80 bg-surface shadow-[0_18px_44px_-18px_rgba(55,53,47,0.22),0_0_0_1px_rgba(55,53,47,0.04)] sm:left-auto sm:w-[min(100vw-2rem,24rem)]"
         role="dialog"
         aria-label="Generation options"
       >
@@ -623,16 +626,23 @@ export default function OptionsPill({
             />
             <ToggleRow
               title="Section art"
-              hint="Inline art beside passages"
+              hint="Art after vivid descriptions"
               checked={sectionArtEnabled}
               onChange={togglePlacement}
               disabled={togglesDisabled}
             />
             <ToggleRow
               title="Full book"
-              hint="Every chapter, not just three"
+              hint="Look for scenes in every chapter"
               checked={fullBookUnlocked}
               onChange={() => onFullBookChange?.(!fullBookUnlocked)}
+              disabled={togglesDisabled}
+            />
+            <ToggleRow
+              title="Consistent Characters"
+              hint={`Create up to ${MAX_REFERENCE_CHARACTERS} reference images to reuse across scenes`}
+              checked={consistentCharacters}
+              onChange={() => onConsistentCharactersChange?.(!consistentCharacters)}
               disabled={togglesDisabled}
             />
             <ToggleRow

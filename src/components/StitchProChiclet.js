@@ -233,7 +233,7 @@ function StitchProModal({
                 id={descriptionId}
                 className="mt-1.5 max-w-sm text-sm leading-relaxed text-white/85"
               >
-                Turn every chapter, character, and place into illustrated pages.
+                Illustrate vivid passages throughout your book and keep recurring characters recognizable.
               </p>
             </header>
           </div>

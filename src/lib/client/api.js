@@ -1,98 +1,127 @@
 import { logApiCall, summarizePayload } from "@/lib/api/logger";
 import { getStoredOpenRouterApiKey } from "@/lib/client/openRouterApiKey";
-import { getImageModel } from "@/lib/imageModels";
+import { createGenerationQueue } from "./generationQueue";
 
-const GENERATE_PROMPT_API = "/api/generate-prompt";
-const GENERATE_IMAGE_API = "/api/generate-image";
-const SELECT_ILLUSTRATION_SECTIONS_API = "/api/select-illustration-sections";
-const GENERATE_STORY_ATLAS_PLAN_API = "/api/generate-story-atlas-plan";
-const OPENROUTER_API_KEY_HEADER = "x-openrouter-api-key";
+const IMAGE_ROUTE = "/api/generate-image";
 
-function routeLabel(url) {
-  try {
-    return `POST ${new URL(url, window.location.origin).pathname}`;
-  } catch {
-    return `POST ${url}`;
-  }
-}
-
-async function postJson(url, body) {
-  const log = logApiCall(routeLabel(url), {
-    request: summarizePayload(body),
-  });
-
-  const openRouterApiKey = getStoredOpenRouterApiKey();
+async function postJson(url, body, select) {
+  const log = logApiCall(`POST ${url}`, { request: summarizePayload(body) });
+  const apiKey = getStoredOpenRouterApiKey();
   const headers = { "Content-Type": "application/json" };
-  if (openRouterApiKey) {
-    headers[OPENROUTER_API_KEY_HEADER] = openRouterApiKey;
-  }
+  if (apiKey) headers["x-openrouter-api-key"] = apiKey;
 
-  const response = await fetch(url, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-  });
-
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    const error = new Error(payload.error || `Request failed: ${response.status}`);
-    error.status = response.status;
-    log.fail(error, { status: response.status });
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(url === IMAGE_ROUTE ? 210000 : 120000),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      const error = new Error(data?.error || `Request failed (${response.status})`);
+      error.status = response.status;
+      error.retryable = data?.retryable ?? [408, 429, 502, 503, 504].includes(response.status);
+      error.retryAfterMs = data?.retryAfterMs;
+      throw error;
+    }
+    const result = select(await response.json());
+    if (result === undefined) throw new Error("Missing generation result");
+    log.finish({ status: response.status });
+    return result;
+  } catch (error) {
+    if (error instanceof TypeError || error.name === "TimeoutError") error.retryable = true;
+    log.fail(error);
+    const { status } = error;
+    const rejected = status >= 400 && status < 500 && status !== 408;
+    const unconfigured = status === 501 && !error.retryable;
+    if (url === IMAGE_ROUTE && !rejected && !unconfigured) {
+      const unknown = new Error(
+        "Stitch couldn't confirm whether an image finished. Check OpenRouter activity before starting over. Retrying may charge you again."
+      );
+      unknown.status = status;
+      unknown.unknownImageOutcome = true;
+      throw unknown;
+    }
     throw error;
   }
-
-  const data = await response.json();
-  log.finish({ status: response.status });
-  return data;
 }
 
-export async function generateChapterImagePrompt(
-  bookTitle,
-  chapterTitle,
-  imageStyle
-) {
-  const data = await postJson(GENERATE_PROMPT_API, {
-    bookTitle,
-    chapterTitle,
-    imageStyle,
+async function readRemoteImage(url) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(30000), referrerPolicy: "no-referrer" });
+  if (!response.ok) {
+    const error = new Error(`Image download failed (${response.status})`);
+    error.retryable = response.status >= 500 || [408, 429].includes(response.status);
+    throw error;
+  }
+  const blob = await response.blob();
+  if (!blob.size || blob.type.startsWith("text/")) throw new Error("Invalid image download");
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    reader.onload = () => resolve(reader.result);
+    reader.readAsDataURL(blob);
   });
-  return data.response;
 }
 
-export async function generateImageFromPrompt(prompt, imageStyle, imageModel) {
-  const { id: resolvedModel } = getImageModel(imageModel);
-  const data = await postJson(GENERATE_IMAGE_API, {
-    prompt,
-    imageStyle,
-    imageModel: resolvedModel,
-  });
+export function createGenerationApi(onWait) {
+  const queue = createGenerationQueue({ onWait });
+  let failures = 0;
 
-  if (!data.result?.[0]) {
-    throw new Error("No image URL returned from image API");
+  async function request(url, body, select) {
+    const kind = url === IMAGE_ROUTE ? "image" : "text";
+    let downloadUrl;
+    try {
+      return await queue.run(kind, async () => {
+        if (!downloadUrl) {
+          const result = await postJson(url, body, select);
+          if (kind !== "image" || !/^https?:/.test(result)) return result;
+          downloadUrl = result;
+        }
+
+        try {
+          return await readRemoteImage(downloadUrl);
+        } catch (error) {
+          if (error instanceof TypeError || error.name === "TimeoutError") error.retryable = true;
+          throw error;
+        }
+      });
+    } catch (error) {
+      failures++;
+      throw error;
+    }
   }
 
-  return data.result[0];
-}
-
-export async function selectIllustrationSections({
-  bookTitle,
-  chapterTitle,
-  imageStyle,
-  targetCount,
-  candidates,
-}) {
-  const data = await postJson(SELECT_ILLUSTRATION_SECTIONS_API, {
-    bookTitle,
-    chapterTitle,
-    imageStyle,
-    targetCount,
-    candidates,
-  });
-
-  return Array.isArray(data.sections) ? data.sections : [];
-}
-
-export async function generateStoryAtlasPlan(payload) {
-  const data = await postJson(GENERATE_STORY_ATLAS_PLAN_API, payload);
-  return data.plan ?? null;
+  return {
+    get stopError() {
+      return queue.stopError;
+    },
+    get failures() {
+      return failures;
+    },
+    planCast(body) {
+      return request("/api/generate-story-atlas-plan", body, (data) => data.plan);
+    },
+    selectSections(body) {
+      return request("/api/select-illustration-sections", body,
+        (data) => Array.isArray(data.sections) ? data.sections : undefined);
+    },
+    planOpener(body) {
+      return request("/api/generate-prompt", body,
+        (data) => data.response ? data : undefined);
+    },
+    image(prompt, imageStyle, imageModel, characterReferences) {
+      return request(IMAGE_ROUTE, {
+        prompt,
+        imageStyle,
+        imageModel,
+        characterReferences: characterReferences?.length ? characterReferences : undefined,
+      }, (data) => {
+        const image = Array.isArray(data.result) && data.result[0];
+        return typeof image === "string" && /^(https?:\/\/|data:image\/)/.test(image)
+          ? image
+          : undefined;
+      });
+    },
+  };
 }

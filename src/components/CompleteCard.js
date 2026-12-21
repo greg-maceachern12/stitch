@@ -58,6 +58,7 @@ export default function CompleteCard({
   cover,
   illustratedCount,
   onRedownload,
+  failures,
   showProUpsell = false,
   onOpenPro,
 }) {
@@ -81,10 +82,20 @@ export default function CompleteCard({
           </p>
           <h2 className="text-lg leading-snug text-foreground">Your book is ready</h2>
           <p className="text-sm leading-relaxed text-muted">
-            The illustrated EPUB is in your downloads.
+            {illustratedCount === 0
+              ? "Your EPUB is in your downloads. No chapter illustrations were added."
+              : "The illustrated EPUB is in your downloads."}
           </p>
         </div>
       </div>
+
+      {failures > 0 && (
+        <div className="mt-4 space-y-2 rounded-md border border-border p-4">
+          <p className="text-sm">
+            {failures === 1 ? "One request failed." : `${failures} requests failed.`} Your download includes the work that finished.
+          </p>
+        </div>
+      )}
 
       {bookTitle && (
         <div className="mt-4 flex gap-4 rounded-md border border-border bg-background p-4">

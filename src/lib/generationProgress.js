@@ -1,6 +1,6 @@
 import { MAX_SECTION_ILLUSTRATIONS_PER_CHAPTER } from "@/lib/epub/sectionIllustrations";
 import { shouldUseSectionArt } from "@/lib/illustrationModes";
-import { MAX_ATLAS_CHARACTERS } from "@/lib/storyAtlas/constants";
+import { MAX_ATLAS_CHARACTERS, MAX_REFERENCE_CHARACTERS } from "@/lib/storyAtlas/constants";
 
 export const MAX_ILLUSTRATED_CHAPTERS = 3;
 export { MAX_SECTION_ILLUSTRATIONS_PER_CHAPTER };
@@ -80,9 +80,19 @@ const ATLAS_STATUS_LABELS = {
   [ATLAS_STATUS.ERROR]: "Failed",
 };
 
-export function atlasStatusLabel(status, phase) {
+export function atlasStatusLabel(atlas, phase, consistentCharacters) {
+  const { status, characters = [] } = atlas;
   if (phase === PHASES.READY && status === ATLAS_STATUS.PENDING) {
     return "Ready";
+  }
+  if (consistentCharacters) {
+    if (status === ATLAS_STATUS.PLANNING) return "Identifying recurring characters";
+    if (status === ATLAS_STATUS.PORTRAITS) return "Generating reference images";
+    if (status === ATLAS_STATUS.DONE) {
+      if (!characters.length) return "No recurring characters found";
+      const ready = characters.filter((c) => c.status === ATLAS_CHARACTER_STATUS.DONE);
+      return `${ready.length} of ${characters.length} references ready`;
+    }
   }
   return ATLAS_STATUS_LABELS[status] ?? "Waiting";
 }
@@ -155,31 +165,29 @@ export function resolveGenerationOptions({
   illustrationMode,
   fullBookUnlocked = false,
   storyAtlasEnabled = false,
+  consistentCharacters = false,
 } = {}) {
   return {
     sectionArtEnabled: shouldUseSectionArt(proUnlocked, illustrationMode),
     fullBookUnlocked: Boolean(proUnlocked && fullBookUnlocked),
     storyAtlasEnabled: Boolean(proUnlocked && storyAtlasEnabled),
+    consistentCharacters: Boolean(proUnlocked && consistentCharacters),
   };
 }
 
-export function getEstimatedAtlasPortraitCount(
-  storyAtlasEnabled,
-  characterCount = null
-) {
-  if (!storyAtlasEnabled) return 0;
-  if (typeof characterCount === "number" && characterCount >= 0) {
-    return Math.min(MAX_ATLAS_CHARACTERS, characterCount);
-  }
-  return MAX_ATLAS_CHARACTERS;
+function estimatedCharacterImages({ storyAtlasEnabled, consistentCharacters }, count) {
+  if (!storyAtlasEnabled && !consistentCharacters) return 0;
+  const limit = consistentCharacters ? MAX_REFERENCE_CHARACTERS : MAX_ATLAS_CHARACTERS;
+  return Number.isFinite(count) ? Math.min(limit, Math.max(count, 0)) : limit;
 }
 
-/** Total images for the current options menu + book (illustrations + atlas portraits). */
+/** Total images for the current options menu + book (illustrations + character images). */
 export function getEstimatedGenerationImageCount({
   proUnlocked = false,
   illustrationMode,
   fullBookUnlocked = false,
   storyAtlasEnabled = false,
+  consistentCharacters = false,
   chapterCount = 0,
   chapterTargetCounts = null,
   atlasCharacterCount = null,
@@ -189,6 +197,7 @@ export function getEstimatedGenerationImageCount({
     illustrationMode,
     fullBookUnlocked,
     storyAtlasEnabled,
+    consistentCharacters,
   });
 
   const illustrationImages = getEstimatedIllustrationImageCount({
@@ -198,12 +207,7 @@ export function getEstimatedGenerationImageCount({
     chapterTargetCounts,
   });
 
-  const atlasImages = getEstimatedAtlasPortraitCount(
-    resolved.storyAtlasEnabled,
-    atlasCharacterCount
-  );
-
-  return illustrationImages + atlasImages;
+  return illustrationImages + estimatedCharacterImages(resolved, atlasCharacterCount);
 }
 
 /** Assumed wall-clock cost of one image generation call. */
@@ -234,7 +238,7 @@ function chapterImageCountAtIndex(
 }
 
 /**
- * Images still left to generate from live progress (atlas portraits + chapter art).
+ * Images still left to generate from live progress (character images + chapter art).
  * Finished / locked / skipped work is excluded; in-flight images still count.
  */
 export function getRemainingGenerationImageCount(
@@ -244,6 +248,7 @@ export function getRemainingGenerationImageCount(
     illustrationMode,
     fullBookUnlocked = false,
     storyAtlasEnabled = false,
+    consistentCharacters = false,
   } = {}
 ) {
   if (!progress) return 0;
@@ -253,8 +258,8 @@ export function getRemainingGenerationImageCount(
     illustrationMode,
     fullBookUnlocked:
       fullBookUnlocked || Boolean(progress.fullBookUnlocked),
-    storyAtlasEnabled:
-      storyAtlasEnabled || Boolean(progress.storyAtlasEnabled),
+    storyAtlasEnabled: storyAtlasEnabled || progress.storyAtlasEnabled,
+    consistentCharacters: consistentCharacters || progress.consistentCharacters,
   });
 
   const sectionArtEnabled =
@@ -266,7 +271,7 @@ export function getRemainingGenerationImageCount(
 
   const atlas = progress.atlas;
   const atlasActive =
-    resolved.storyAtlasEnabled &&
+    (resolved.storyAtlasEnabled || resolved.consistentCharacters) &&
     atlas?.enabled &&
     atlas.status !== ATLAS_STATUS.SKIPPED &&
     atlas.status !== ATLAS_STATUS.DONE &&
@@ -274,12 +279,12 @@ export function getRemainingGenerationImageCount(
 
   if (atlasActive) {
     const characters = atlas.characters ?? [];
-    if (characters.length > 0) {
+    if (atlas.status === ATLAS_STATUS.PORTRAITS) {
       remaining += characters.filter((character) =>
         REMAINING_ATLAS_CHARACTER_STATUSES.has(character.status)
       ).length;
     } else {
-      remaining += getEstimatedAtlasPortraitCount(true, null);
+      remaining += estimatedCharacterImages(resolved);
     }
   }
 
@@ -326,11 +331,11 @@ export function hasLockedChapters(chapters = []) {
 }
 
 function readyMessage(storyChapters, fullBookUnlocked, sectionArtEnabled = false) {
-  const placement = sectionArtEnabled ? "section art" : "a chapter illustration";
-  if (fullBookUnlocked || storyChapters.length <= MAX_ILLUSTRATED_CHAPTERS) {
-    return `Ready — click Visualize to add ${placement} throughout`;
-  }
-  return `Ready — click Visualize to add ${placement} to the first ${MAX_ILLUSTRATED_CHAPTERS} chapters`;
+  const scope = fullBookUnlocked || storyChapters.length <= MAX_ILLUSTRATED_CHAPTERS
+    ? "the book"
+    : `the first ${MAX_ILLUSTRATED_CHAPTERS} chapters`;
+  const subject = sectionArtEnabled ? "vivid passages" : "vivid opening scenes";
+  return `Ready — click Visualize to find ${subject} to illustrate in ${scope}`;
 }
 
 export function applyFullBookUnlock(progress, sectionArtEnabled = false) {
@@ -428,7 +433,8 @@ export function createReadyProgress(
   fullBookUnlocked = false,
   sectionArtEnabled = false,
   storyAtlasEnabled = false,
-  chapterTargetCounts = null
+  chapterTargetCounts = null,
+  consistentCharacters = false
 ) {
   const chapters = buildChapterEntries(storyChapters, fullBookUnlocked);
 
@@ -438,13 +444,16 @@ export function createReadyProgress(
     fullBookUnlocked,
     sectionArtEnabled,
     storyAtlasEnabled,
+    consistentCharacters,
     chapterTargetCounts,
     isPreparing: false,
     chapters,
-    atlas: storyAtlasEnabled
+    atlas: storyAtlasEnabled || consistentCharacters
       ? {
           enabled: true,
-          label: ATLAS_LABEL,
+          label: consistentCharacters
+            ? storyAtlasEnabled ? "Story Atlas & character references" : "Consistent Characters"
+            : ATLAS_LABEL,
           status: ATLAS_STATUS.PENDING,
           characters: [],
         }
@@ -467,7 +476,6 @@ export function setAtlasPlanning(progress, message) {
   return {
     ...progress,
     phase: PHASES.ATLAS,
-    storyAtlasEnabled: true,
     atlas: {
       enabled: true,
       label: progress.atlas?.label ?? ATLAS_LABEL,
@@ -513,7 +521,6 @@ export function setAtlasCharacterStatus(progress, characterId, status) {
 export function setAtlasSkipped(progress, message) {
   return {
     ...progress,
-    storyAtlasEnabled: false,
     atlas: {
       enabled: true,
       label: progress.atlas?.label ?? ATLAS_LABEL,
@@ -554,11 +561,9 @@ export function setPreparing(progress, isPreparing, message) {
     phase: PHASES.ILLUSTRATING,
     isPreparing,
     message: message ?? (isPreparing ? "Preparing chapters…" : progress.message),
-    percent: computePercent(
-      progress.chapters,
-      progress.stitching.status,
-      isPreparing,
-      PHASES.ILLUSTRATING
+    percent: Math.max(
+      progress.percent,
+      computePercent(progress.chapters, progress.stitching.status, isPreparing, PHASES.ILLUSTRATING)
     ),
   };
 }
@@ -579,11 +584,9 @@ export function setChapterStatus(progress, chapterId, status) {
     isPreparing: false,
     chapters,
     message,
-    percent: computePercent(
-      chapters,
-      progress.stitching.status,
-      false,
-      PHASES.ILLUSTRATING
+    percent: Math.max(
+      progress.percent,
+      computePercent(chapters, progress.stitching.status, false, PHASES.ILLUSTRATING)
     ),
   };
 }

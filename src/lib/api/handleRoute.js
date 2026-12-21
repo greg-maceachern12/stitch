@@ -1,4 +1,4 @@
-import { ApiError, jsonError } from "./errors";
+import { asApiError } from "./errors";
 import { logApiCall, summarizePayload } from "./logger";
 import { runWithOpenRouterApiKey } from "./openrouter";
 
@@ -6,11 +6,12 @@ const OPENROUTER_API_KEY_HEADER = "x-openrouter-api-key";
 
 export async function handlePost(request, handler, routeLabel) {
   const label = routeLabel || "POST (unknown route)";
-  const log = logApiCall(label, { method: "POST" });
+  const userApiKey = request.headers.get(OPENROUTER_API_KEY_HEADER);
+  const usingUserApiKey = Boolean(userApiKey?.trim());
+  const log = logApiCall(label, { method: "POST", usingUserApiKey });
 
   try {
     const body = await request.json();
-    const userApiKey = request.headers.get(OPENROUTER_API_KEY_HEADER);
     const result = await runWithOpenRouterApiKey(userApiKey, () =>
       handler(body)
     );
@@ -18,15 +19,17 @@ export async function handlePost(request, handler, routeLabel) {
     log.finish({
       request: summarizePayload(body),
       status,
-      usingUserApiKey: Boolean(userApiKey?.trim()),
     });
     return result;
   } catch (error) {
-    if (error instanceof ApiError) {
-      log.fail(error, { status: error.status });
-      return jsonError(error.message, error.status);
+    const failure = asApiError(error);
+    if (failure.status === 401) {
+      failure.message = usingUserApiKey
+        ? "OpenRouter rejected the key saved in this browser. Replace or clear it in Options → Pro unlocked → Manage."
+        : "OpenRouter rejected the server key. Check OPENROUTER_API_KEY or add your own key in Options.";
     }
-    log.fail(error, { status: 500 });
-    return jsonError("Internal server error", 500);
+    log.fail(failure);
+    const { message, status, retryable, retryAfterMs } = failure;
+    return Response.json({ error: message, retryable, retryAfterMs }, { status });
   }
 }

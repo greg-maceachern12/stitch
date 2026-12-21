@@ -7,83 +7,75 @@ import {
   setAtlasPortraits,
   setAtlasSkipped,
 } from "@/lib/generationProgress";
-import { ATLAS_PORTRAIT_CONCURRENCY } from "@/lib/storyAtlas/constants";
+import { boundedCharacterSamples } from "@/lib/storyAtlas/characterSamples";
 import { buildCharacterPortraitPrompt } from "@/lib/storyAtlas/portraitPrompt";
-import {
-  generateImageFromPrompt,
-  generateStoryAtlasPlan,
-} from "@/lib/client/api";
-
-async function mapWithConcurrency(items, concurrency, fn) {
-  const results = new Array(items.length);
-  let nextIndex = 0;
-
-  async function worker() {
-    while (nextIndex < items.length) {
-      const current = nextIndex++;
-      results[current] = await fn(items[current], current);
-    }
-  }
-
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, items.length) }, () => worker())
-  );
-  return results;
-}
 
 /**
  * @returns {Promise<{ plan: object, portraits: Record<string, string> } | null>}
  */
 export async function runStoryAtlasPipeline({
+  api,
   bookIdentity,
   imageStyle,
   imageModel,
+  consistentCharacters = false,
+  storyAtlasEnabled = true,
+  characterSamples = [],
   initialProgress,
   onProgress,
 }) {
-  let currentProgress = setAtlasPlanning(initialProgress, "Researching & planning Story Atlas…");
+  if (!storyAtlasEnabled && !consistentCharacters) return null;
+  const planning = consistentCharacters
+    ? "Identifying recurring characters…"
+    : "Researching and planning Story Atlas…";
+  const rendering = consistentCharacters
+    ? "Generating character references"
+    : "Rendering character portraits";
+  let currentProgress = setAtlasPlanning(initialProgress, planning);
   onProgress?.(currentProgress);
 
   let plan;
   try {
-    plan = await generateStoryAtlasPlan({
+    plan = await api.planCast({
       bookTitle: bookIdentity.bookTitle,
       author: bookIdentity.author,
       seriesName: bookIdentity.seriesName,
       seriesIndex: bookIdentity.seriesIndex,
       imageStyle,
+      storyAtlasEnabled,
+      consistentCharacters,
+      characterSamples: consistentCharacters
+        ? boundedCharacterSamples(characterSamples)
+        : undefined,
     });
   } catch (error) {
-    console.error("Story Atlas plan failed:", error);
-    currentProgress = setAtlasSkipped(
-      currentProgress,
-      "Story Atlas skipped — could not build plan."
-    );
+    if (api.stopError || consistentCharacters) throw error;
+    console.error("Cast planning failed:", error);
+    currentProgress = setAtlasSkipped(currentProgress, "Story Atlas skipped.");
     onProgress?.(currentProgress);
     return null;
   }
 
-  const characters = plan.characters ?? [];
-  currentProgress = {
-    ...setAtlasPortraits(
-      currentProgress,
-      createAtlasCharacterEntries(characters),
-      `Rendering character portraits (0/${characters.length})…`
-    ),
-    atlas: {
-      ...currentProgress.atlas,
-      status: ATLAS_STATUS.PORTRAITS,
-      plan,
-    },
-  };
+  const characters = plan?.characters ?? [];
+  if (!characters.length && !plan?.recap?.text && !plan?.locations?.length) {
+    onProgress?.(setAtlasSkipped(currentProgress, "No recurring characters found."));
+    return null;
+  }
+  const entries = characters.map(({ id, name, description }, index) => ({
+    id,
+    name: description ? name : `Character ${index + 1}`,
+  }));
+  currentProgress = setAtlasPortraits(
+    currentProgress,
+    createAtlasCharacterEntries(entries),
+    characters.length ? `${rendering} (0/${characters.length})…` : "Preparing Story Atlas…"
+  );
   onProgress?.(currentProgress);
 
-  const portraits = {};
+  const portraits = Object.create(null);
 
-  await mapWithConcurrency(
-    characters,
-    ATLAS_PORTRAIT_CONCURRENCY,
-    async (character) => {
+  await Promise.all(
+    characters.map(async (character) => {
       currentProgress = setAtlasCharacterStatus(
         currentProgress,
         character.id,
@@ -95,9 +87,10 @@ export async function runStoryAtlasPipeline({
         const prompt = buildCharacterPortraitPrompt(
           character.name,
           character.visualBrief,
-          imageStyle
+          imageStyle,
+          consistentCharacters
         );
-        const imageUrl = await generateImageFromPrompt(
+        const imageUrl = await api.image(
           prompt,
           imageStyle,
           imageModel
@@ -126,19 +119,23 @@ export async function runStoryAtlasPipeline({
 
       currentProgress = {
         ...currentProgress,
-        message: `Rendering character portraits (${doneCount}/${characters.length})…`,
+        message: `${rendering} (${doneCount}/${characters.length})…`,
       };
       onProgress?.(currentProgress);
-    }
+    })
   );
+  if (api.stopError) throw api.stopError;
 
+  const ready = Object.keys(portraits).length;
   currentProgress = {
     ...currentProgress,
     atlas: {
       ...currentProgress.atlas,
       status: ATLAS_STATUS.DONE,
     },
-    message: "Story Atlas ready",
+    message: consistentCharacters && characters.length
+      ? `Character references ready (${ready}/${characters.length})`
+      : "Story Atlas ready",
   };
   onProgress?.(currentProgress);
 

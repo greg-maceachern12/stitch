@@ -75,14 +75,18 @@ function StatusIcon({ status }) {
   return <Circle className="h-4 w-4 shrink-0 text-muted/40" aria-hidden />;
 }
 
-function atlasCharacterStatusLabel(status) {
-  if (status === ATLAS_CHARACTER_STATUS.IMAGE) return "Rendering portrait";
-  if (status === ATLAS_CHARACTER_STATUS.DONE) return "Portrait ready";
+function atlasCharacterStatusLabel(status, consistentCharacters) {
+  if (status === ATLAS_CHARACTER_STATUS.IMAGE) {
+    return consistentCharacters ? "Rendering reference" : "Rendering portrait";
+  }
+  if (status === ATLAS_CHARACTER_STATUS.DONE) {
+    return consistentCharacters ? "Reference ready" : "Portrait ready";
+  }
   if (status === ATLAS_CHARACTER_STATUS.ERROR) return "Failed";
   return "Waiting";
 }
 
-function StoryAtlasListItems({ atlas, phase }) {
+function StoryAtlasListItems({ atlas, phase, consistentCharacters }) {
   const isActive =
     atlas.status === ATLAS_STATUS.PLANNING ||
     atlas.status === ATLAS_STATUS.PORTRAITS;
@@ -110,7 +114,7 @@ function StoryAtlasListItems({ atlas, phase }) {
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
             <p
-              className={`font-display truncate ${
+              className={`font-display ${
                 isReady ? "text-muted" : "text-[var(--pro-navy)]"
               }`}
             >
@@ -119,7 +123,7 @@ function StoryAtlasListItems({ atlas, phase }) {
             <StitchLinearBadge variant="pro">Pro</StitchLinearBadge>
           </div>
           <p className="text-xs text-muted">
-            {atlasStatusLabel(atlas.status, phase)}
+            {atlasStatusLabel(atlas, phase, consistentCharacters)}
           </p>
         </div>
       </li>
@@ -146,7 +150,7 @@ function StoryAtlasListItems({ atlas, phase }) {
                 {character.name}
               </p>
               <p className="text-xs text-muted">
-                {atlasCharacterStatusLabel(character.status)}
+                {atlasCharacterStatusLabel(character.status, consistentCharacters)}
               </p>
             </div>
           </li>
@@ -162,7 +166,7 @@ function ChapterLimitBanner({ onOpenPro }) {
       className="rounded-md border border-[var(--locked)]/30 bg-[var(--locked)]/[0.07] px-2.5 py-1.5 text-center text-[11px] font-medium leading-snug text-[var(--locked)]"
       role="status"
     >
-      Only the first {MAX_ILLUSTRATED_CHAPTERS} chapters will be illustrated.
+      Stitch will look for scenes in the first {MAX_ILLUSTRATED_CHAPTERS} chapters.
       {onOpenPro ? (
         <>
           {" "}
@@ -180,7 +184,7 @@ function ChapterLimitBanner({ onOpenPro }) {
   );
 }
 
-function IllustrationCost({ price }) {
+function IllustrationCost({ price, imageCount }) {
   if (!price) return null;
 
   return (
@@ -189,7 +193,12 @@ function IllustrationCost({ price }) {
         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent/8 text-accent">
           <Sparkles className="h-3.5 w-3.5" aria-hidden />
         </span>
-        <span className="font-display text-xs text-muted">Estimated art cost</span>
+        <span className="font-display text-xs text-muted">
+          Estimated art cost
+          <span className="block text-[11px]">
+            For up to {imageCount} {imageCount === 1 ? "image" : "images"}
+          </span>
+        </span>
       </div>
       <span className="font-display-semibold shrink-0 text-base tabular-nums text-foreground">
         {price}
@@ -213,11 +222,13 @@ const Loading = ({
   isLoading,
   isParsing,
   progress,
+  retryAt,
   imageModel,
   illustrationMode,
   proUnlocked = false,
   fullBookUnlocked = false,
   storyAtlasEnabled = false,
+  consistentCharacters = false,
   onOpenPro,
 }) => {
   if (!shouldShowProgressPanel(progress, isLoading || isParsing)) return null;
@@ -233,13 +244,15 @@ const Loading = ({
     isPreparing,
     chapterTargetCounts,
   } = progress;
+  const options = {
+    proUnlocked,
+    illustrationMode,
+    fullBookUnlocked,
+    storyAtlasEnabled,
+    consistentCharacters,
+  };
   const { sectionArtEnabled, fullBookUnlocked: effectiveFullBook } =
-    resolveGenerationOptions({
-      proUnlocked,
-      illustrationMode,
-      fullBookUnlocked,
-      storyAtlasEnabled,
-    });
+    resolveGenerationOptions(options);
   const pricedImageModel = getImageModel(
     proUnlocked ? imageModel : DEFAULT_IMAGE_MODEL
   ).id;
@@ -251,30 +264,21 @@ const Loading = ({
   const showChapterLimitBanner =
     showChapterList && hasLockedChapters(chapters);
   const showPercentBar = !isError && !isReady && phase !== PHASES.PARSING;
-  const illustrationPrice =
-    showChapterList
-      ? formatIllustrationPrice(
-          pricedImageModel,
-          getEstimatedGenerationImageCount({
-            proUnlocked,
-            illustrationMode,
-            fullBookUnlocked,
-            storyAtlasEnabled,
-            chapterCount: chapters.length,
-            chapterTargetCounts,
-            atlasCharacterCount:
-              atlas?.characters?.length > 0 ? atlas.characters.length : null,
-          })
-        )
-      : null;
+  const imageCount = showChapterList
+    ? getEstimatedGenerationImageCount({
+        ...options,
+        chapterCount: chapters.length,
+        chapterTargetCounts,
+        atlasCharacterCount:
+          atlas?.status === ATLAS_STATUS.PENDING || atlas?.status === ATLAS_STATUS.PLANNING
+            ? null
+            : atlas?.characters?.length ?? 0,
+      })
+    : 0;
+  const illustrationPrice = formatIllustrationPrice(pricedImageModel, imageCount);
   const remainingImages =
     showChapterList && !isError && !isComplete
-      ? getRemainingGenerationImageCount(progress, {
-          proUnlocked,
-          illustrationMode,
-          fullBookUnlocked,
-          storyAtlasEnabled,
-        })
+      ? getRemainingGenerationImageCount(progress, options)
       : 0;
   const timeRemainingLabel = formatEstimatedTimeRemaining(remainingImages);
   const timeRemainingTitle = isReady ? "Est. time" : "Time remaining";
@@ -293,7 +297,9 @@ const Loading = ({
               {bookTitle}
             </p>
           )}
-          <p className="text-xs text-muted">{message}</p>
+          <p className="text-xs text-muted">
+            {message}
+          </p>
         </div>
         {showPercentBar && (
           <span className="shrink-0 text-xs tabular-nums text-muted">
@@ -311,18 +317,28 @@ const Loading = ({
         </div>
       )}
 
-      {timeRemainingLabel && (
+      {retryAt > 0 && (
+        <p className="rounded-md bg-hover-surface px-3 py-2 text-sm" role="status">
+          Generation paused. Stitch will check the connection at {new Date(retryAt).toLocaleTimeString()} and resume automatically if it succeeds.
+        </p>
+      )}
+
+      {!retryAt && timeRemainingLabel && (
         <TimeRemaining label={timeRemainingTitle} value={timeRemainingLabel} />
       )}
 
       {showChapterList && (
         <div className="space-y-2">
           {showChapterLimitBanner && (
-            <ChapterLimitBanner onOpenPro={onOpenPro} />
+            <ChapterLimitBanner onOpenPro={proUnlocked ? undefined : onOpenPro} />
           )}
           <ol className="max-h-72 space-y-0.5 overflow-y-auto rounded-lg border border-border bg-surface/50 p-2">
           {showAtlasRow && (
-            <StoryAtlasListItems atlas={atlas} phase={phase} />
+            <StoryAtlasListItems
+              atlas={atlas}
+              phase={phase}
+              consistentCharacters={consistentCharacters}
+            />
           )}
           {isPreparing && (
             <li className="flex items-center gap-3 rounded-md px-2 py-2 text-sm text-muted">
@@ -406,7 +422,14 @@ const Loading = ({
       )}
 
       {showChapterList && illustrationPrice && (
-        <IllustrationCost price={illustrationPrice} />
+        <div className="space-y-1.5">
+          <IllustrationCost price={illustrationPrice} imageCount={imageCount} />
+          {consistentCharacters && proUnlocked && (
+            <p className="px-0.5 text-xs text-muted">
+              Includes reference generation. Text and image input fees may apply.
+            </p>
+          )}
+        </div>
       )}
 
       {phase === PHASES.PARSING && !showChapterList && !isError && (

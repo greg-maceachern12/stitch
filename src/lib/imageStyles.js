@@ -4,13 +4,13 @@ export const DEFAULT_IMAGE_STYLE = "oil-painting";
 export const IMAGE_STYLES = {
   "oil-painting": {
     label: "Oil painting",
-    referenceImageUrl: "/style-refs/oil-painting.jpg",
+    referenceImageUrl: "/style-refs/oil-atmosphere.jpg",
     promptSuffix:
-      ", cinematic painted illustration, oil painting, visible brushstrokes, dramatic cinematic lighting, rich color palette, widescreen composition, atmospheric depth, painterly, film still",
+      ", atmospheric book illustration in matte oil and gouache, bold silhouettes, luminous washes over deep colored shadows, fine dry pigment grain, selective crisp brushwork",
     promptStyleGuide:
-      "cinematic oil or gouache painting with visible brushwork, dramatic lighting, rich color grading, widescreen composition, and atmospheric depth—like a painted film still",
+      "a hand-painted book illustration in matte oil and gouache. Choose a dominant hue from the passage and a contrasting accent of light. Group shadows into broad shapes of deep color. Layer soft glazes and fine dry pigment grain. Let edges dissolve into the distance and pick out a few highlights with delicate, precise strokes",
     referenceInstruction:
-      "Use the attached reference image only for visual style (brushwork, color palette, lighting, painterly feel)—do not copy its subject or composition.",
+      "Match image 1's paint texture, contrast, atmospheric depth and selective detail. Take the subject, shapes, palette and time of day from the written scene. Leave out any reference scenery or figures absent from it.",
   },
   watercolor: {
     label: "Watercolor",
@@ -20,7 +20,7 @@ export const IMAGE_STYLES = {
     promptStyleGuide:
       "soft watercolor illustration with translucent washes, visible paper texture, gentle edges, and a muted storybook palette",
     referenceInstruction:
-      "Use the attached reference image only for visual style (wash technique, color palette, paper texture, soft edges)—do not copy its subject or composition.",
+      "Use image 1 for washes, paper texture and soft edges only. Follow the written scene for subject, composition, colors and light.",
   },
   anime: {
     label: "Anime",
@@ -30,17 +30,17 @@ export const IMAGE_STYLES = {
     promptStyleGuide:
       "anime illustration with clean cel shading, vibrant colors, expressive lighting, and detailed cinematic backgrounds",
     referenceInstruction:
-      "Use the attached reference image only for visual style (line work, cel shading, color palette, lighting)—do not copy its subject or composition.",
+      "Use image 1 for line work and cel shading only. Follow the written scene for subject, composition, colors and light.",
   },
   photoreal: {
     label: "Photoreal",
     referenceImageUrl: "/style-refs/photoreal.jpg",
     promptSuffix:
-      ", photorealistic cinematic still, natural lighting, shallow depth of field, film photography, high detail",
+      ", photorealistic cinematic still, natural lighting, film photography, high detail",
     promptStyleGuide:
-      "photorealistic cinematic still with natural lighting, shallow depth of field, film photography texture, and high detail",
+      "photorealistic cinematic still with natural lighting, film photography texture, and high detail",
     referenceInstruction:
-      "Use the attached reference image only for visual style (lighting, texture, color grading, photographic realism)—do not copy its subject or composition.",
+      "Use image 1 for photographic texture and realism only. Follow the written scene for subject, composition, colors and light.",
   },
 };
 

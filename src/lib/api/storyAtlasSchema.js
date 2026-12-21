@@ -40,29 +40,34 @@ function normalizeRecap(recap) {
   return { text, confidence };
 }
 
-function normalizeCharacters(characters, maxCharacters) {
+function normalizeCharacters(characters, maxCharacters, { consistentCharacters, storyAtlasEnabled }) {
   if (!Array.isArray(characters)) return [];
 
   const seen = new Set();
+  const seenNames = new Set();
   const normalized = [];
 
   for (const entry of characters) {
     if (normalized.length >= maxCharacters) break;
     const name = typeof entry?.name === "string" ? entry.name.trim() : "";
     const description =
-      typeof entry?.description === "string" ? entry.description.trim() : "";
+      storyAtlasEnabled !== false && typeof entry?.description === "string"
+        ? entry.description.trim()
+        : "";
     const visualBrief =
       typeof entry?.visualBrief === "string" ? entry.visualBrief.trim() : "";
 
-    if (!name || !description || !visualBrief) continue;
+    if (!name || !visualBrief || (!consistentCharacters && !description)) continue;
+    const key = name.normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
+    if (seenNames.has(key)) continue;
+    seenNames.add(key);
 
-    let id = slugify(
+    const slug = slugify(
       typeof entry?.id === "string" && entry.id.trim() ? entry.id : name
     );
-    if (!id) id = slugify(name);
-    if (seen.has(id)) {
-      id = `${id}-${normalized.length + 1}`;
-    }
+    const base = slug && slug !== "constructor" ? slug : `character-${normalized.length + 1}`;
+    let id = base;
+    for (let suffix = 2; seen.has(id); suffix++) id = `${base}-${suffix}`;
     seen.add(id);
 
     normalized.push({ id, name, description, visualBrief });
@@ -108,14 +113,22 @@ export function normalizeStoryAtlasPlan(raw, limits = {}) {
     return null;
   }
 
-  const recap = normalizeRecap(parsed.recap);
-  const characters = normalizeCharacters(parsed.characters, maxCharacters);
-  const locations = normalizeLocations(parsed.locations, maxLocations);
+  const includeAtlas = limits.storyAtlasEnabled !== false;
+  const recap = normalizeRecap(includeAtlas ? parsed.recap : null);
+  const characters = normalizeCharacters(
+    parsed.characters,
+    maxCharacters,
+    limits
+  );
+  const locations = includeAtlas
+    ? normalizeLocations(parsed.locations, maxLocations)
+    : [];
 
   if (
     !recap.text &&
     characters.length === 0 &&
-    locations.length === 0
+    locations.length === 0 &&
+    !(limits.consistentCharacters && Array.isArray(parsed.characters) && !parsed.characters.length)
   ) {
     return null;
   }

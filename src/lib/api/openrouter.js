@@ -3,14 +3,8 @@ import { OpenRouter } from "@openrouter/sdk";
 import { DEFAULT_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
 import { ApiError } from "./errors";
 
-/**
- * OpenRouter latest-resolution aliases — always route to the newest model in
- * each family (see openrouter.ai/docs/guides/routing/routers/latest-resolution).
- */
-export const PROMPT_GENERATION_MODEL = "~openai/gpt-luna-latest";
-
-/** Story Atlas plan + section art selection (stronger reasoning tier). */
-export const ATLAS_SECTION_TEXT_MODEL = "~openai/gpt-sol-latest";
+export const PROMPT_GENERATION_MODEL = "anthropic/claude-sonnet-5.5";
+export const ATLAS_SECTION_TEXT_MODEL = "openai/gpt-6.2-sol";
 
 export { DEFAULT_IMAGE_MODEL };
 
@@ -127,6 +121,7 @@ export async function generateOpenRouterImage({
 
   const response = await fetch(OPENROUTER_IMAGES_URL, {
     method: "POST",
+    signal: AbortSignal.timeout(180_000),
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
@@ -134,31 +129,32 @@ export async function generateOpenRouterImage({
     body: JSON.stringify(body),
   });
 
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const message =
-      payload?.error?.message ||
-      payload?.message ||
-      `OpenRouter images failed: ${response.status}`;
-    const error = new Error(message);
-    error.status = response.status;
-    error.body = payload;
+  const payload = await response.json().catch((error) => {
+    if (!response.ok) return null;
+    if (error instanceof SyntaxError) throw new ApiError("Invalid OpenRouter image response", 502);
     throw error;
-  }
+  });
+  if (response.ok) return payload;
 
-  return payload;
+  const error = new Error("OpenRouter image request failed");
+  error.rawResponse = response;
+  if ([400, 415, 422].includes(response.status)) {
+    const message = payload?.error?.message ?? payload?.message ?? "";
+    error.invalidReference =
+      /\b(input_references?|reference images?|image references?|style refs?|image inputs?)\b/i.test(message) &&
+      /\b(bad|invalid|unsupported|not supported|does not support|too many|too large|exceeds?|unexpected|unknown|unrecognized)\b/i.test(message);
+  }
+  throw error;
 }
 
 export function getOpenRouterTextModel() {
   return process.env.OPENROUTER_MODEL || PROMPT_GENERATION_MODEL;
 }
 
-/** Story Atlas plan generation — GPT Sol latest (not OPENROUTER_MODEL). */
 export function getStoryAtlasTextModel() {
   return process.env.OPENROUTER_ATLAS_MODEL || ATLAS_SECTION_TEXT_MODEL;
 }
 
-/** Section art selection — GPT Sol latest (not OPENROUTER_MODEL). */
 export function getSectionSelectionModel() {
   return process.env.OPENROUTER_ATLAS_MODEL || ATLAS_SECTION_TEXT_MODEL;
 }
@@ -168,5 +164,9 @@ export function getOpenRouterImageModel(requestedModel) {
 }
 
 export function requireOpenRouterClient(routeLabel) {
-  return new OpenRouter({ apiKey: requireOpenRouterApiKey(routeLabel) });
+  return new OpenRouter({
+    apiKey: requireOpenRouterApiKey(routeLabel),
+    retryConfig: { strategy: "none" },
+    timeoutMs: 90_000,
+  });
 }

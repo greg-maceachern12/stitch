@@ -18,7 +18,7 @@ function buildSearchQueries({ bookTitle, author, seriesName, seriesIndex }) {
   return [...new Set(queries)].slice(0, 3);
 }
 
-async function wikipediaSearchSummary(query) {
+async function wikipediaSearchSummary(query, signal) {
   const searchParams = new URLSearchParams({
     action: "query",
     list: "search",
@@ -29,7 +29,7 @@ async function wikipediaSearchSummary(query) {
   });
 
   const searchResponse = await fetch(`${WIKIPEDIA_API}?${searchParams.toString()}`, {
-    next: { revalidate: 86400 },
+    signal, next: { revalidate: 86400 },
   });
 
   if (!searchResponse.ok) {
@@ -42,7 +42,7 @@ async function wikipediaSearchSummary(query) {
 
   const summaryResponse = await fetch(
     `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(pageTitle)}`,
-    { next: { revalidate: 86400 } }
+    { signal, next: { revalidate: 86400 } }
   );
 
   if (!summaryResponse.ok) {
@@ -59,12 +59,13 @@ async function wikipediaSearchSummary(query) {
   };
 }
 
-async function tavilySearch(query) {
+async function tavilySearch(query, signal) {
   const apiKey = process.env.TAVILY_API_KEY;
   if (!apiKey) return null;
 
   const response = await fetch("https://api.tavily.com/search", {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       api_key: apiKey,
@@ -115,19 +116,20 @@ export async function researchStoryAtlasContext(identity) {
     seriesIndex: identity.seriesIndex,
   });
 
+  const signal = AbortSignal.timeout(12000);
   const queries = buildSearchQueries(identity);
   const parts = [];
   const sources = [];
 
   try {
     for (const query of queries) {
-      const wiki = await wikipediaSearchSummary(query);
+      const wiki = await wikipediaSearchSummary(query, signal);
       if (wiki) {
         appendDigest(parts, `Wikipedia: ${wiki.title}`, wiki.extract);
         if (wiki.url) sources.push(wiki.url);
       }
 
-      const tavily = await tavilySearch(query);
+      const tavily = await tavilySearch(query, signal);
       if (tavily?.answer) {
         appendDigest(parts, `Web summary: ${query}`, tavily.answer);
       }

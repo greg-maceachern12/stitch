@@ -1,4 +1,5 @@
-import { BookMarked, Cpu, Layers } from "lucide-react";
+import { BookMarked, Cpu, Layers, Users } from "lucide-react";
+import { MAX_REFERENCE_CHARACTERS } from "@/lib/storyAtlas/constants";
 
 /**
  * Single source of truth for the Stitch Pro feature set.
@@ -55,22 +56,46 @@ export const PRO_FEATURES = [
     },
   },
   {
+    id: "consistent-characters",
+    slug: "consistent-characters",
+    icon: Users,
+    title: "Consistent Characters",
+    description:
+      "Keep the cast recognizable across scenes with reusable character portraits.",
+    detail: {
+      eyebrow: "Stitch Pro",
+      tagline: "Recognize a familiar face when a character returns chapters later.",
+      intro:
+        `Turn on Consistent Characters in Options. Before drawing the scenes, Stitch looks for recurring characters in the selected chapters and creates up to ${MAX_REFERENCE_CHARACTERS} reference images in your chosen style.`,
+      sections: [
+        {
+          heading: "The right faces for each scene",
+          body: "Stitch uses a portrait when a character is close enough to recognize. Distant figures can stay small. Details can still vary, especially in group scenes.",
+        },
+        {
+          heading: "Shared with Story Atlas",
+          body: "Turn on Story Atlas to include portraits in the book. Stitch reuses the same images so you only pay to generate each portrait once.",
+        },
+      ],
+    },
+  },
+  {
     id: "in-chapter",
     slug: "in-chapter-art",
     icon: Layers,
     title: "In-chapter art",
     description:
-      "Extra illustrations, sitting next to the passages they belong to.",
+      "See richly described scenes just after you read them.",
     detail: {
       eyebrow: "Stitch Pro",
       tagline:
-        "The picture shows up where the moment happens — next to that paragraph, not parked at the top of the chapter.",
+        "See the details the author lingered on.",
       intro:
-        "Free preview gives you one image per chapter. In-chapter art finds the beats that actually deserve a picture, then drops each one beside the passage it depicts so reading doesn't feel interrupted.",
+        "Chapter openers draw from the first scene. In-chapter art looks through the whole chapter for passages that build a vivid picture.",
       sections: [
         {
-          heading: "Placed on the scene, not the chapter header",
-          body: "Stitch looks for the moments with something to show — an arrival, a reveal, a fight — and anchors an illustration there. You see it as you read into it, not before.",
+          heading: "One view across several paragraphs",
+          body: "An author might lead you through a doorway, trace the curve of a ceiling and then describe the throne at the far end. Stitch brings those details together after the description.",
           image: {
             src: "/pro/in-chapter-art.webp",
             alt: "In-chapter illustration placed above the passage it depicts, with caption and body text below",
@@ -79,8 +104,8 @@ export const PRO_FEATURES = [
           },
         },
         {
-          heading: "Density follows the story",
-          body: "Dense chapters get more art. Quieter connective scenes get less. No fixed quota per chapter.",
+          heading: "Room for quiet chapters",
+          body: "A chapter may have several illustrations, just one, or none. A long conversation can stay on the page without a series of portraits.",
         },
         {
           heading: "Built for the EPUB, not a gallery dump",
@@ -88,7 +113,7 @@ export const PRO_FEATURES = [
         },
       ],
       highlights: [
-        "Several illustrations per chapter, inline",
+        "Art after vivid descriptions",
         "Each one tied to a specific passage",
         "More art where the chapter earns it",
       ],

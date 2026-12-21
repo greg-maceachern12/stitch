@@ -1,28 +1,27 @@
+import { sampleChapterText } from "@/lib/storyAtlas/characterSamples";
 import { renderChapterHtml } from "./chapters";
 import { prepareChapterForSectionIllustrations } from "./sectionIllustrations";
 
-/**
- * Renders each story chapter and applies the same section-art heuristic used
- * during illustration (whole-chapter word count + candidate cap).
- *
- * @returns {Promise<number[]>} target illustration count per story chapter
- */
-export async function estimateStoryChapterTargetCounts(epubReader, storyChapters) {
-  const targetCounts = [];
+export async function analyzeStoryChapters(epubReader, storyChapters) {
+  const chapterTargetCounts = [];
+  const characterSamples = [];
 
   for (let i = 0; i < storyChapters.length; i++) {
     try {
       const { html } = await renderChapterHtml(storyChapters[i], epubReader);
-      const prepared = prepareChapterForSectionIllustrations(html, i);
-      targetCounts.push(prepared.targetCount);
+      const { targetCount, candidates } = prepareChapterForSectionIllustrations(html, i);
+      const text = candidates.map(({ excerpt }) => excerpt).join("\n");
+      characterSamples.push(sampleChapterText(text));
+      chapterTargetCounts.push(targetCount);
     } catch (error) {
       console.error(
         `Failed to estimate illustrations for "${storyChapters[i]?.label}":`,
         error
       );
-      targetCounts.push(0);
+      characterSamples.push("");
+      chapterTargetCounts.push(0);
     }
   }
 
-  return targetCounts;
+  return { chapterTargetCounts, characterSamples };
 }

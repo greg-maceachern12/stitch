@@ -15,6 +15,7 @@ const FileUpload = ({
   isParsing,
   isLoading,
   canVisualize,
+  generationError,
   imageStyle,
   onImageStyleChange,
   imageModel,
@@ -31,6 +32,8 @@ const FileUpload = ({
   onFullBookChange,
   storyAtlasEnabled,
   onStoryAtlasChange,
+  consistentCharacters,
+  onConsistentCharactersChange,
   bookPreview,
   onDismissBook,
 }) => {
@@ -77,6 +80,8 @@ const FileUpload = ({
             onFullBookChange={onFullBookChange}
             storyAtlasEnabled={storyAtlasEnabled}
             onStoryAtlasChange={onStoryAtlasChange}
+            consistentCharacters={consistentCharacters}
+            onConsistentCharactersChange={onConsistentCharactersChange}
             disabled={isLoading || isParsing}
           />
         </div>
@@ -146,6 +151,14 @@ const FileUpload = ({
       </div>
 
       <div className="space-y-1.5">
+        {generationError && !isLoading && (
+          <p className="text-center text-sm text-danger" role="alert">{generationError}</p>
+        )}
+        {bookPreview && !isLoading && (
+          <p className="text-center text-xs text-muted">
+            Visualize sends the full text of each selected chapter to OpenRouter and its model provider.
+          </p>
+        )}
         <button
           type="button"
           onClick={onGenerate}
@@ -158,7 +171,7 @@ const FileUpload = ({
               ? "Processing…"
               : isParsing
                 ? "Reading EPUB…"
-                : "Visualize"}
+                : generationError ? "Start over" : "Visualize"}
           </span>
         </button>
       </div>

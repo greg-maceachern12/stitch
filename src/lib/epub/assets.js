@@ -4,6 +4,8 @@ export const EPUB_IMAGE_MAX_HEIGHT = 500;
 /** JPEG quality when re-encoding resized EPUB images. */
 export const EPUB_IMAGE_JPEG_QUALITY = 0.82;
 
+export class InvalidImageError extends Error {}
+
 export async function fetchBlobAndConvertToBase64(blobUrl) {
   try {
     const response = await fetch(blobUrl);
@@ -24,7 +26,7 @@ export async function fetchBlobAndConvertToBase64(blobUrl) {
 function dataUrlToArrayBuffer(dataUrl) {
   const commaIndex = dataUrl.indexOf(",");
   if (commaIndex === -1) {
-    throw new Error("Invalid data URL");
+    throw new InvalidImageError("Invalid data URL");
   }
 
   const base64 = dataUrl.slice(commaIndex + 1);
@@ -64,15 +66,25 @@ export async function resizeImageBuffer(
     return buffer;
   }
 
-  try {
-    const blob = new Blob([buffer]);
-    const bitmap = await createImageBitmap(blob);
-
-    if (bitmap.height <= maxHeight) {
-      bitmap.close();
-      return buffer;
+  const blob = new Blob([buffer]);
+  if (typeof createImageBitmap !== "function") {
+    if (typeof Image === "undefined" || !Image.prototype.decode) {
+      throw new Error("This browser cannot decode images for EPUB export.");
     }
+    const image = new Image();
+    const src = URL.createObjectURL(blob);
+    try {
+      image.src = src;
+      await image.decode();
+      return buffer;
+    } finally {
+      URL.revokeObjectURL(src);
+    }
+  }
 
+  let bitmap = await createImageBitmap(blob);
+  try {
+    if (bitmap.height <= maxHeight) return buffer;
     const scale = maxHeight / bitmap.height;
     const width = Math.max(1, Math.round(bitmap.width * scale));
     const height = maxHeight;
@@ -82,18 +94,16 @@ export async function resizeImageBuffer(
     canvas.height = height;
 
     const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      bitmap.close();
-      return buffer;
-    }
+    if (!ctx) return buffer;
 
     ctx.drawImage(bitmap, 0, 0, width, height);
     bitmap.close();
+    bitmap = null;
 
     const resizedBlob = await new Promise((resolve, reject) => {
       canvas.toBlob(
         (result) =>
-          result
+          result?.size
             ? resolve(result)
             : reject(new Error("Failed to encode resized image")),
         "image/jpeg",
@@ -101,19 +111,30 @@ export async function resizeImageBuffer(
       );
     });
 
-    return resizedBlob.arrayBuffer();
+    return await resizedBlob.arrayBuffer();
   } catch (error) {
     console.warn("Could not resize image for EPUB; using original bytes.", error);
     return buffer;
+  } finally {
+    bitmap?.close();
   }
 }
 
 export async function fetchImageForEpub(url) {
-  const buffer = await fetchImageAsArrayBuffer(url);
-  return resizeImageBuffer(buffer);
+  if (!url) throw new InvalidImageError("Missing image URL");
+  try {
+    const buffer = await fetchImageAsArrayBuffer(url);
+    if (!buffer.byteLength) throw new InvalidImageError("Empty image");
+    return await resizeImageBuffer(buffer);
+  } catch (error) {
+    if (["InvalidCharacterError", "InvalidStateError", "EncodingError"].includes(error.name)) {
+      throw new InvalidImageError("Unreadable image data", { cause: error });
+    }
+    throw error;
+  }
 }
 
 export async function prepareCoverImageForEpub(dataUrl) {
   const buffer = dataUrlToArrayBuffer(dataUrl);
-  return resizeImageBuffer(buffer);
+  return resizeImageBuffer(buffer).catch(() => buffer);
 }

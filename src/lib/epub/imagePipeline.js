@@ -5,16 +5,11 @@ import {
   setChapterStatus,
   setPreparing,
 } from "@/lib/generationProgress";
-import {
-  generateChapterImagePrompt,
-  generateImageFromPrompt,
-  selectIllustrationSections,
-} from "@/lib/client/api";
+import { createSceneCast } from "@/lib/client/sceneCast";
+import { frameChapterScene } from "@/lib/imageComposition";
 import { getImageModel } from "@/lib/imageModels";
 import { removeImages, renderChapterHtml } from "./chapters";
 import { prepareChapterForSectionIllustrations } from "./sectionIllustrations";
-
-const SECTION_ART_IMAGE_CONCURRENCY = 2;
 
 async function mapWithConcurrency(items, concurrency, fn) {
   const results = new Array(items.length);
@@ -40,21 +35,19 @@ async function generateChapterIllustrations({
   chapter,
   bookTitle,
   onStep,
+  sceneCast,
   imageStyle,
   imageModel,
-  concurrency = SECTION_ART_IMAGE_CONCURRENCY,
+  api,
 }) {
-  if (!chapter.targetCount || chapter.selectionCandidates.length === 0) {
-    return [];
-  }
-
   onStep?.("prompt");
-  const selections = await selectIllustrationSections({
+  const selections = await api.selectSections({
     bookTitle,
     chapterTitle: chapter.title,
     imageStyle,
     targetCount: chapter.targetCount,
-    candidates: chapter.selectionCandidates,
+    candidates: chapter.candidates,
+    cast: sceneCast.cast,
   });
 
   if (!selections.length) {
@@ -63,15 +56,14 @@ async function generateChapterIllustrations({
 
   onStep?.("image");
 
-  const results = await mapWithConcurrency(
-    selections,
-    concurrency,
-    async (selection) => {
+  const results = await Promise.all(
+    selections.map(async (selection) => {
       try {
-        const imageUrl = await generateImageFromPrompt(
-          selection.prompt,
+        const imageUrl = await api.image(
+          frameChapterScene(selection.prompt),
           imageStyle,
-          imageModel
+          imageModel,
+          await sceneCast.select(selection.characterIds)
         );
 
         return {
@@ -85,7 +77,7 @@ async function generateChapterIllustrations({
         );
         return null;
       }
-    }
+    })
   );
 
   const illustrations = results.filter(Boolean);
@@ -99,32 +91,39 @@ async function generateChapterIllustrations({
 }
 
 async function generateChapterOpenerImage({
-  chapterTitle,
+  api,
+  chapter,
   bookTitle,
   onStep,
+  sceneCast,
   imageStyle,
   imageModel,
 }) {
   onStep?.("prompt");
-  const imagePrompt = await generateChapterImagePrompt(
+  const { response: imagePrompt, characterIds } = await api.planOpener({
     bookTitle,
-    chapterTitle,
-    imageStyle
-  );
+    chapterTitle: chapter.title,
+    imageStyle,
+    chapterText: chapter.candidates.map(({ excerpt }) => excerpt).join("\n\n"),
+    cast: sceneCast.cast,
+  });
 
-  if (
-    !imagePrompt ||
-    imagePrompt === "False" ||
-    imagePrompt.startsWith("Error:")
-  ) {
-    return null;
+  if (imagePrompt === "False") return null;
+  if (!imagePrompt || imagePrompt.startsWith("Error:")) {
+    throw new Error("Invalid chapter prompt");
   }
 
   onStep?.("image");
-  return generateImageFromPrompt(imagePrompt, imageStyle, imageModel);
+  return api.image(
+    frameChapterScene(imagePrompt),
+    imageStyle,
+    imageModel,
+    await sceneCast.select(characterIds)
+  );
 }
 
 export async function runImagePipeline({
+  api,
   allChapters,
   storyChapters,
   epubReader,
@@ -133,10 +132,12 @@ export async function runImagePipeline({
   imageStyle,
   imageModel,
   useSectionArt = false,
+  characterReferences = [],
   initialProgress,
   onProgress,
 }) {
-  const resolvedImageModel = getImageModel(imageModel).id;
+  const model = getImageModel(imageModel);
+  const sceneCast = createSceneCast(characterReferences, model);
   const sectionArtEnabled = useSectionArt === true;
   const storyHrefs = new Set(storyChapters.map((chapter) => chapter.href));
   const storyIdByHref = new Map(
@@ -160,16 +161,17 @@ export async function runImagePipeline({
   for (let i = 0; i < allChapters.length; i++) {
     const chapter = allChapters[i];
     const { html } = await renderChapterHtml(chapter, epubReader);
-    const prepared = sectionArtEnabled
-      ? prepareChapterForSectionIllustrations(html, i)
-      : { html: removeImages(html), selectionCandidates: [], targetCount: 0 };
+    const prepared = prepareChapterForSectionIllustrations(html, i);
+    const targetCount = sectionArtEnabled
+      ? prepared.targetCount
+      : Number(prepared.candidates.length > 0);
 
     rendered.push({
       id: chapter.href || `chapter-${i}`,
       title: chapter.label,
-      html: prepared.html,
-      selectionCandidates: prepared.selectionCandidates,
-      targetCount: prepared.targetCount,
+      html: sectionArtEnabled ? prepared.html : removeImages(html),
+      candidates: prepared.candidates,
+      targetCount,
       illustrations: [],
       imageUrl: null,
       isStory: storyHrefs.has(chapter.href),
@@ -177,7 +179,7 @@ export async function runImagePipeline({
     });
 
     if (storyHrefs.has(chapter.href)) {
-      storyChapterTargetCounts.push(sectionArtEnabled ? prepared.targetCount : 1);
+      storyChapterTargetCounts.push(targetCount);
     }
 
     progress = setPreparing(progress, true);
@@ -197,6 +199,7 @@ export async function runImagePipeline({
   onProgress?.(progress);
 
   await mapWithConcurrency(chaptersToIllustrate, concurrency, async (chapter) => {
+    if (api.stopError) return;
     const chapterId = storyIdByHref.get(chapter.id) ?? chapter.id;
 
     const reportGenerating = (step) => {
@@ -206,7 +209,11 @@ export async function runImagePipeline({
       onProgress?.(progress);
     };
 
-    reportGenerating("prompt");
+    if (!chapter.targetCount) {
+      progress = setChapterStatus(progress, chapterId, CHAPTER_STATUS.SKIPPED);
+      onProgress?.(progress);
+      return;
+    }
 
     try {
       if (sectionArtEnabled) {
@@ -215,19 +222,25 @@ export async function runImagePipeline({
           bookTitle,
           onStep: reportGenerating,
           imageStyle,
-          imageModel: resolvedImageModel,
-          concurrency: Math.min(concurrency, SECTION_ART_IMAGE_CONCURRENCY),
+          imageModel: model.id,
+          sceneCast,
+          api,
         });
       } else {
         chapter.imageUrl = await generateChapterOpenerImage({
-          chapterTitle: chapter.title,
+          chapter,
           bookTitle,
           onStep: reportGenerating,
           imageStyle,
-          imageModel: resolvedImageModel,
+          imageModel: model.id,
+          sceneCast,
+          api,
         });
       }
-      progress = setChapterStatus(progress, chapterId, CHAPTER_STATUS.DONE);
+      const status = chapter.imageUrl || chapter.illustrations.length
+        ? CHAPTER_STATUS.DONE
+        : CHAPTER_STATUS.SKIPPED;
+      progress = setChapterStatus(progress, chapterId, status);
     } catch (error) {
       console.error(`Image pipeline failed for "${chapter.title}":`, error);
       chapter.illustrations = [];
@@ -237,6 +250,8 @@ export async function runImagePipeline({
 
     onProgress?.(progress);
   });
+
+  if (api.stopError) throw api.stopError;
 
   return rendered.map((chapter) => ({
     title: chapter.title,

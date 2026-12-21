@@ -1,3 +1,5 @@
+import { asApiError } from "./errors";
+
 const PREFIX = "[API]";
 
 function shouldLog() {
@@ -16,8 +18,21 @@ export function truncate(value, max = 100) {
 export function summarizePayload(payload) {
   if (!payload || typeof payload !== "object") return payload;
 
-  const summary = { ...payload };
-  if (summary.prompt) summary.prompt = truncate(summary.prompt);
+  const {
+    chapterText,
+    candidates,
+    characterSamples,
+    characterReferences,
+    cast,
+    ...summary
+  } = payload;
+  if (Array.isArray(characterSamples)) summary.characterSampleCount = characterSamples.length;
+  if (Array.isArray(characterReferences)) summary.characterReferenceCount = characterReferences.length;
+  if (Array.isArray(cast)) summary.castCount = cast.length;
+  if (typeof chapterText === "string") summary.chapterTextLength = chapterText.length;
+  if (Array.isArray(candidates)) summary.candidateCount = candidates.length;
+  if (typeof summary.prompt === "string") summary.promptLength = summary.prompt.length;
+  delete summary.prompt;
   if (summary.response) summary.response = truncate(summary.response);
   if (summary.openRouterApiKey) summary.openRouterApiKey = "[redacted]";
   if (summary.apiKey) summary.apiKey = "[redacted]";
@@ -60,14 +75,14 @@ export function logApiCall(label, meta = {}) {
     },
     fail(error, extra = {}) {
       const durationMs = Date.now() - start;
-      const err =
-        error instanceof Error ? error : new Error(String(error ?? "Unknown error"));
-      console.error(`${PREFIX} ✗ ${label} (${durationMs}ms)`, {
+      const { status, code, message, retryable } = asApiError(error);
+      console.error(`${PREFIX} ✗ ${label} (${durationMs}ms) ${code ?? `HTTP ${status}`}`, {
         ...(baseMeta ?? {}),
         ...logMeta(extra),
         durationMs,
-        error: err.message,
-        status: err.status ?? err.statusCode,
+        error: message,
+        retryable,
+        status,
       });
     },
   };

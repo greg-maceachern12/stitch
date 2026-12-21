@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import { atlasPortraitPath } from "@/lib/storyAtlas/atlasPaths";
 import {
+  InvalidImageError,
   fetchImageForEpub,
   prepareCoverImageForEpub,
 } from "./assets";
@@ -256,26 +257,17 @@ async function addCover(oebps, cover, manifestItems, spineItems) {
   spineItems.push('<itemref idref="cover"/>');
 }
 
-async function loadStoryAtlasAssets(storyAtlas) {
+async function loadStoryAtlasAssets(storyAtlas, loadImage) {
   if (!storyAtlas?.xhtml) return null;
 
   const portraits = await Promise.all(
-    (storyAtlas.characters ?? []).map(async (character) => {
-      if (!character.imageUrl) {
-        return { id: character.id, imagePath: null, imageBuffer: null };
-      }
-
-      try {
-        return {
-          id: character.id,
-          imagePath: atlasPortraitPath(character.id),
-          imageBuffer: await fetchImageForEpub(character.imageUrl),
-        };
-      } catch (error) {
-        console.error(`Skipping atlas portrait for ${character.id}:`, error);
-        return { id: character.id, imagePath: null, imageBuffer: null };
-      }
-    })
+    (storyAtlas.characters ?? [])
+      .filter(({ imageUrl }) => imageUrl != null)
+      .map(async ({ id, imageUrl }) => ({
+        id,
+        imagePath: atlasPortraitPath(id),
+        imageBuffer: await loadImage(`portrait:${id}`, imageUrl),
+      }))
   );
 
   return { xhtml: storyAtlas.xhtml, portraits };
@@ -285,7 +277,6 @@ function addStoryAtlas(oebps, atlasAssets, manifestItems, spineItems, navPoints)
   if (!atlasAssets?.xhtml) return;
 
   for (const portrait of atlasAssets.portraits) {
-    if (!portrait.imagePath || !portrait.imageBuffer) continue;
     oebps.file(portrait.imagePath, portrait.imageBuffer);
     manifestItems.push(
       `<item id="atlas-img-${portrait.id}" href="${portrait.imagePath}" media-type="image/jpeg"/>`
@@ -306,50 +297,21 @@ function addStoryAtlas(oebps, atlasAssets, manifestItems, spineItems, navPoints)
 }
 
 
-async function loadChapterAssets(chapter, index) {
-  const openerPromise = chapter.imageUrl
-    ? fetchImageForEpub(chapter.imageUrl)
-        .then((imageBuffer) => ({
-          imagePath: openerImageFileName(index),
-          imageBuffer,
-        }))
-        .catch((error) => {
-          console.error(`Skipping image for chapter "${chapter.title}":`, error);
-          return null;
-        })
-    : Promise.resolve(null);
-
-  const illustrationPromises = (chapter.illustrations ?? []).map(
-    async (illustration) => {
-      if (!illustration?.imageUrl) return null;
-
-      try {
-        return {
-          illustration,
-          imageBuffer: await fetchImageForEpub(illustration.imageUrl),
-        };
-      } catch (error) {
-        console.error(
-          `Skipping section illustration for chapter "${chapter.title}":`,
-          error
-        );
-        return null;
-      }
-    }
-  );
-
-  const [opener, illustrationResults] = await Promise.all([
-    openerPromise,
-    Promise.all(illustrationPromises),
+async function loadChapterAssets(chapter, index, loadImage) {
+  const [openerBuffer, illustrations] = await Promise.all([
+    chapter.imageUrl == null
+      ? null
+      : loadImage(`opener:${chapter.order}`, chapter.imageUrl),
+    Promise.all((chapter.illustrations ?? []).map(async (illustration, i) => ({
+      ...illustration,
+      imagePath: imageFileName(index, i),
+      imageBuffer: await loadImage(illustration.anchorId, illustration.imageUrl),
+    }))),
   ]);
 
   return {
-    opener,
-    illustrations: illustrationResults.filter(Boolean).map((result, i) => ({
-      ...result.illustration,
-      imagePath: imageFileName(index, i),
-      imageBuffer: result.imageBuffer,
-    })),
+    opener: openerBuffer && { imagePath: openerImageFileName(index), imageBuffer: openerBuffer },
+    illustrations,
   };
 }
 
@@ -450,13 +412,28 @@ export async function buildEpub({ title, author, cover, storyAtlas, chapters }) 
   addStyles(oebps, manifestItems);
   await addCover(oebps, cover, manifestItems, spineItems);
 
-  const atlasAssets = await loadStoryAtlasAssets(storyAtlas);
-  addStoryAtlas(oebps, atlasAssets, manifestItems, spineItems, navPoints);
+  const failedImageKeys = [];
+  async function loadImage(key, url) {
+    try {
+      return await fetchImageForEpub(url);
+    } catch (error) {
+      if (!(error instanceof InvalidImageError)) throw error;
+      failedImageKeys.push(key);
+      return null;
+    }
+  }
 
+  const atlasAssets = await loadStoryAtlasAssets(storyAtlas, loadImage);
   const chapterAssets = await Promise.all(
-    sortedChapters.map((chapter, index) => loadChapterAssets(chapter, index))
+    sortedChapters.map((chapter, index) => loadChapterAssets(chapter, index, loadImage))
   );
+  if (failedImageKeys.length) {
+    const error = new Error("Could not read all generated images for the EPUB.");
+    error.failedImageKeys = failedImageKeys;
+    throw error;
+  }
 
+  addStoryAtlas(oebps, atlasAssets, manifestItems, spineItems, navPoints);
   for (let i = 0; i < sortedChapters.length; i++) {
     addChapter(
       oebps,
